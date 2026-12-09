@@ -1,0 +1,24 @@
+{
+  "id": "/",
+  "name": "M Nas Poultry",
+  "short_name": "M Nas Poultry",
+  "description": "M Nas Poultry farm management app",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#101410",
+  "theme_color": "#171b17",
+  "categories": [
+    "business",
+    "productivity"
+  ],
+  "icons": [
+    {
+      "src": "/poultry-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
