@@ -1,5 +1,5 @@
-const CACHE_NAME = 'm-nas-poultry-pwa-v2';
-const APP_SHELL = ['/', '/manifest.webmanifest', '/poultry-icon.svg', '/mnas-poultry-logo.svg'];
+const CACHE_NAME = 'm-nas-poultry-pwa-v3';
+const APP_SHELL = ['/', '/manifest.webmanifest', '/poultry-icon.svg', '/mnas-poultry-logo.svg', '/mnas-poultry-logo.webp'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(APP_SHELL)).then(() => self.skipWaiting()));
 });
