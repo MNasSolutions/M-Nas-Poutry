@@ -1,4 +1,4 @@
-const CACHE_NAME = 'm-nas-poultry-pwa-v4';
+const CACHE_NAME = 'm-nas-poultry-pwa-v5';
 const APP_SHELL = ['/', '/manifest.webmanifest', '/poultry-icon.svg', '/mnas-poultry-logo.svg', '/mnas-poultry-logo.webp'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(APP_SHELL)).then(() => self.skipWaiting()));
@@ -8,23 +8,20 @@ self.addEventListener('activate', event => {
 });
 self.addEventListener('fetch', event => {
   const request = event.request;
-  if (request.method !== 'GET' || new URL(request.url).origin !== self.location.origin) return;
+  const url = new URL(request.url);
+  if (request.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return;
   if (request.mode === 'navigate') {
     event.respondWith(fetch(request).then(response => {
-      const copy = response.clone();
-      caches.open(CACHE_NAME).then(cache => cache.put('/', copy));
+      if (response && response.ok) caches.open(CACHE_NAME).then(cache => cache.put('/', response.clone()));
       return response;
-    }).catch(() => caches.match('/')));
+    }).catch(async () => (await caches.match('/')) || Response.error()));
     return;
   }
   event.respondWith(caches.match(request).then(cached => {
     const network = fetch(request).then(response => {
-      if (response && response.ok) {
-        const copy = response.clone();
-        caches.open(CACHE_NAME).then(cache => cache.put(request, copy));
-      }
+      if (response && response.ok) caches.open(CACHE_NAME).then(cache => cache.put(request, response.clone()));
       return response;
-    });
+    }).catch(() => cached);
     return cached || network;
   }));
 });
