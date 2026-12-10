@@ -549,3 +549,37 @@ main>header>.header-menu:not([open])>.header-actions{display:none!important}
     max-height:calc(100dvh - 100px)!important;
   }
 }
+
+
+/* Fix Overview header menu clipping on phones and desktop */
+@media(max-width:680px){
+  .app{
+    overflow:visible!important;
+    overflow-x:clip!important;
+  }
+  main{
+    overflow:visible!important;
+    overflow-x:clip!important;
+  }
+  main>header{
+    overflow:visible!important;
+    position:relative!important;
+    z-index:900!important;
+  }
+  main>header>.header-menu{
+    position:relative!important;
+    z-index:901!important;
+  }
+  main>header>.header-menu>.header-actions{
+    position:absolute!important;
+    top:calc(100% + 8px)!important;
+    right:0!important;
+    left:auto!important;
+    bottom:auto!important;
+    transform:none!important;
+    z-index:99999!important;
+    width:min(320px,calc(100vw - 24px))!important;
+    max-height:calc(100dvh - 105px)!important;
+    overflow-y:auto!important;
+  }
+}
