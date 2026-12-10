@@ -35,3 +35,16 @@ body.dark-mode .tutorial-card p{color:#bdc8b9}
 @media(max-width:650px){.theme-side{display:inline-flex;margin:8px 4px 0}.theme-side span{white-space:nowrap}.appearance-row{align-items:flex-start}}
 
 .connection-online{color:#2c9b58!important;font-weight:800}.connection-offline{color:#e98b2c!important;font-weight:800}body.dark-mode .connection-online{color:#7cdb9b!important}body.dark-mode .connection-offline{color:#ffb45f!important}
+
+/* In-app edit forms */
+.editor-backdrop{position:fixed;inset:0;z-index:1200;background:rgba(8,12,8,.72);display:grid;place-items:center;padding:18px;backdrop-filter:blur(3px)}
+.editor-card{width:min(100%,680px);max-height:90vh;overflow:auto;background:#fff;color:#263025;border:1px solid #e6e9e2;border-radius:18px;padding:24px;box-shadow:0 28px 90px #0008}
+.editor-head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;padding-bottom:16px;border-bottom:1px solid #e9ede6;margin-bottom:18px}
+.editor-head small{font-size:10px;letter-spacing:1.3px;font-weight:800;color:#c27622}.editor-head h2{font:800 21px Manrope;margin:6px 0 0}
+.editor-close{border:0;background:#f0f2ed;color:#374234;border-radius:9px;width:36px;height:36px;font-size:24px;cursor:pointer}
+.editor-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.editor-form label{display:grid;gap:7px;font-size:11px;font-weight:700;color:#566150}
+.editor-form input,.editor-form select,.editor-form textarea{width:100%;min-width:0;border:1px solid #dce3d8;border-radius:9px;padding:12px;background:#fff;color:#273126;font:500 13px 'DM Sans';outline:none}
+.editor-form input:focus,.editor-form select:focus,.editor-form textarea:focus{border-color:#e98b2c;box-shadow:0 0 0 3px #e98b2c24}
+.editor-actions{grid-column:1/-1;display:flex;justify-content:flex-end;gap:10px;padding-top:12px;border-top:1px solid #e9ede6;margin-top:4px}.editor-actions .primary{min-width:135px}
+body.dark-mode .editor-card{background:#1d251d;color:#e7ece4;border-color:#354034}body.dark-mode .editor-head,body.dark-mode .editor-actions{border-color:#354034}body.dark-mode .editor-form label{color:#d7e0d2}body.dark-mode .editor-form input,body.dark-mode .editor-form select,body.dark-mode .editor-form textarea{background:#111810;color:#edf3e9;border-color:#435043;color-scheme:dark}body.dark-mode .editor-close{background:#354034;color:#f0f4ed}
+@media(max-width:600px){.editor-card{padding:18px 15px;border-radius:14px;max-height:92vh}.editor-form{grid-template-columns:1fr}.editor-head h2{font-size:18px}.editor-actions{position:sticky;bottom:-18px;background:inherit;padding:12px 0 2px}.editor-actions button{flex:1}}
