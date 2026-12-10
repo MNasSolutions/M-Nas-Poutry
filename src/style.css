@@ -519,3 +519,33 @@ body.dark-mode .header-menu>.header-actions{
 @media(max-width:380px){
   .header-menu>.header-actions{grid-template-columns:minmax(0,1fr)!important}
 }
+
+
+/* Dropdown-only header menu: options are never displayed in the top bar */
+main>header{display:flex!important;position:relative!important;overflow:visible!important}
+main>header>.header-menu{position:relative!important;display:block!important;margin-left:auto!important}
+main>header>.header-menu>.header-actions{
+  position:absolute!important;
+  top:calc(100% + 10px)!important;
+  right:0!important;
+  left:auto!important;
+  bottom:auto!important;
+  transform:none!important;
+  display:none!important;
+  width:min(340px,calc(100vw - 24px))!important;
+  max-height:min(70vh,560px)!important;
+  overflow:auto!important;
+  z-index:99999!important;
+}
+main>header>.header-menu[open]>.header-actions{display:grid!important}
+main>header>.header-menu:not([open])>.header-actions{display:none!important}
+@media(max-width:680px){
+  main>header>.header-menu>.header-actions{
+    position:absolute!important;
+    top:calc(100% + 8px)!important;
+    right:0!important;
+    left:auto!important;
+    width:min(320px,calc(100vw - 24px))!important;
+    max-height:calc(100dvh - 100px)!important;
+  }
+}
