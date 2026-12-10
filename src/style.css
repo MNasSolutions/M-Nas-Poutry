@@ -50,3 +50,7 @@ body.dark-mode .editor-card{background:#1d251d;color:#e7ece4;border-color:#35403
 @media(max-width:600px){.editor-card{padding:18px 15px;border-radius:14px;max-height:92vh}.editor-form{grid-template-columns:1fr}.editor-head h2{font-size:18px}.editor-actions{position:sticky;bottom:-18px;background:inherit;padding:12px 0 2px}.editor-actions button{flex:1}}
 
 .editor-warning{grid-column:1/-1;background:#fff4e7;border:1px solid #f2d5ae;color:#80501c;padding:14px;border-radius:10px;font-size:12px;line-height:1.6}body.dark-mode .editor-warning{background:#392b1b;border-color:#6c4b25;color:#f5d4a6}
+
+/* Editors are inline panels, not popup overlays */
+.editor-backdrop{position:relative;inset:auto;z-index:auto;background:transparent;display:block;padding:0;backdrop-filter:none;margin:18px 0}
+.editor-card{width:100%;max-height:none;overflow:visible;margin:0;box-shadow:0 8px 28px #0002}
