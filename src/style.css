@@ -194,3 +194,118 @@ body.dark-mode .header-actions{background:#1d251d;border-color:#435043}
   }
   body.dark-mode .header-menu>.header-actions{background:#1d251d!important;border-color:#435043!important}
 }
+
+
+/* Premium M Nas Poultry desktop sidebar navigation */
+@media(min-width:681px){
+  .app{align-items:stretch}
+  .sidebar{
+    position:sticky;
+    top:0;
+    height:100vh;
+    min-height:100vh;
+    width:264px;
+    padding:25px 16px 18px;
+    overflow-y:auto;
+    overflow-x:hidden;
+    background:linear-gradient(180deg,#171d18 0%,#111712 100%);
+    border-right:1px solid #2c352d;
+    box-shadow:8px 0 28px rgba(16,24,16,.06);
+  }
+  .brand{
+    position:relative;
+    gap:12px;
+    padding:2px 8px 25px;
+    margin-bottom:24px;
+    border-bottom:1px solid rgba(220,235,215,.11);
+  }
+  .logo{
+    width:46px;
+    height:46px;
+    flex:0 0 46px;
+    border:1px solid rgba(255,255,255,.14);
+    border-radius:14px;
+    box-shadow:0 5px 16px rgba(0,0,0,.25);
+  }
+  .brand b{font-size:15px;letter-spacing:.8px;color:#f7faf5}
+  .brand small{margin-top:4px;font-size:8px;letter-spacing:1.45px;color:#a5b1a2}
+  .navtitle{
+    padding:0 12px 11px;
+    color:#849283;
+    font-size:9px;
+    letter-spacing:1.8px;
+  }
+  .desktop-nav{gap:5px}
+  .desktop-nav>button{
+    position:relative;
+    display:flex;
+    align-items:center;
+    gap:13px;
+    width:100%;
+    min-height:46px;
+    padding:0 13px;
+    border:1px solid transparent;
+    border-radius:11px;
+    background:transparent;
+    color:#b7c2b5;
+    text-align:left;
+    font:600 12px 'DM Sans',sans-serif;
+    cursor:pointer;
+    transition:background .18s ease,color .18s ease,border-color .18s ease,transform .18s ease;
+  }
+  .desktop-nav>button>span:first-child,
+  .desktop-nav>button:not(:has(span)) {color:inherit}
+  .desktop-nav>button:hover{
+    background:rgba(255,255,255,.055);
+    color:#fff;
+    border-color:rgba(255,255,255,.07);
+    transform:translateX(2px);
+  }
+  .desktop-nav>button.selected{
+    color:#ffb15d;
+    background:linear-gradient(90deg,rgba(233,139,44,.2),rgba(233,139,44,.07));
+    border-color:rgba(233,139,44,.24);
+    box-shadow:inset 3px 0 0 #f19a3e,0 5px 16px rgba(0,0,0,.12);
+    font-weight:800;
+  }
+  .desktop-nav>button.selected::after{
+    content:'';
+    position:absolute;
+    right:13px;
+    width:6px;
+    height:6px;
+    border-radius:50%;
+    background:#f5a34c;
+    box-shadow:0 0 0 4px rgba(245,163,76,.12);
+  }
+  .theme-side{
+    width:100%;
+    min-height:43px;
+    margin:18px 0 0;
+    padding:0 13px;
+    border:1px solid #354237;
+    border-radius:11px;
+    background:#202a21;
+    color:#dce6d9;
+    font-size:11px;
+    transition:background .18s ease,border-color .18s ease;
+  }
+  .theme-side:hover{background:#29372a;border-color:#53664f}
+  .sidefoot{
+    margin-top:auto;
+    padding:18px 9px 2px;
+    border-top:1px solid rgba(220,235,215,.1);
+    color:#92a08f;
+    font-size:9px;
+    letter-spacing:.2px;
+  }
+  main{min-width:0}
+}
+@media(min-width:681px) and (max-width:900px){
+  .sidebar{width:220px;padding:20px 12px 16px}
+  .desktop-nav>button{min-height:43px;padding:0 10px;font-size:11px}
+}
+@media(max-width:680px){
+  /* Phone navigation remains the compact dropdown menu */
+  .sidebar{position:relative;height:auto;min-height:0;box-shadow:none;border-right:0}
+}
