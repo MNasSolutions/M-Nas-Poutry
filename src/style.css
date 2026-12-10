@@ -309,3 +309,52 @@ body.dark-mode .header-actions{background:#1d251d;border-color:#435043}
   /* Phone navigation remains the compact dropdown menu */
   .sidebar{position:relative;height:auto;min-height:0;box-shadow:none;border-right:0}
 }
+
+
+/* Responsive refinement: touch-friendly layouts and dismissible phone menus */
+.menu-close{display:none}
+@media(max-width:680px){
+  .mobile-nav[open] .nav-links{grid-template-columns:repeat(2,minmax(0,1fr));}
+  .mobile-nav .nav-links .menu-close{
+    display:flex;grid-column:1/-1;justify-content:center;align-items:center;gap:8px;
+    min-height:42px;padding:10px 12px;border:1px solid #a85b22;border-radius:9px;
+    background:#f4a24c;color:#1c211b;font-size:12px;font-weight:900;cursor:pointer;
+  }
+  .mobile-nav>summary{min-height:44px}
+  .mobile-nav .nav-links button:not(.menu-close){min-height:44px}
+  .header-menu>summary{min-height:42px}
+  .header-menu[open] .header-actions{padding-top:54px!important}
+  .header-menu .header-menu-close{
+    display:flex;position:absolute;top:8px;right:8px;z-index:2;
+    width:auto;min-height:36px;padding:8px 11px;grid-column:1/-1;
+    justify-content:center;background:#f4a24c;color:#20251f;border:0;border-radius:8px;
+    font-size:11px;font-weight:900;
+  }
+  .header-menu>.header-actions{position:fixed!important}
+  .header-menu[open]>.header-actions{top:118px!important}
+  .header-menu .header-actions>*{min-width:0;overflow-wrap:anywhere}
+  .app,main{min-width:0}
+  .panel,.stat,.hero,.form,.columns,.stats{min-width:0}
+  .panelhead{gap:10px;align-items:flex-start}
+  .panelhead>*{min-width:0}
+  .form button,.panel button{max-width:100%}
+  .editor-backdrop{margin:12px 0}
+  .editor-card{padding:16px 13px}
+  .editor-form{grid-template-columns:minmax(0,1fr)}
+  .editor-actions{flex-wrap:wrap}
+  .editor-actions button{min-width:0}
+}
+@media(min-width:381px) and (max-width:680px){
+  .mobile-nav[open] .nav-links{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:380px){
+  .mobile-nav[open] .nav-links{grid-template-columns:minmax(0,1fr)}
+  .mobile-nav .nav-links .menu-close{grid-column:1}
+  .header-menu .header-actions{grid-template-columns:minmax(0,1fr)!important}
+  .header-menu .header-actions .header-menu-close{grid-column:1}
+  .page-heading h1{font-size:19px}
+  .brand small{max-width:190px}
+}
+@media(min-width:681px){
+  .menu-close{display:none!important}
+}
