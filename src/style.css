@@ -33,3 +33,5 @@ body.dark-mode .hero{background:#263526}
 body.dark-mode .tutorial-card{background:#1d251d;color:#e7ece4}
 body.dark-mode .tutorial-card p{color:#bdc8b9}
 @media(max-width:650px){.theme-side{display:inline-flex;margin:8px 4px 0}.theme-side span{white-space:nowrap}.appearance-row{align-items:flex-start}}
+
+.connection-online{color:#2c9b58!important;font-weight:800}.connection-offline{color:#e98b2c!important;font-weight:800}body.dark-mode .connection-online{color:#7cdb9b!important}body.dark-mode .connection-offline{color:#ffb45f!important}
