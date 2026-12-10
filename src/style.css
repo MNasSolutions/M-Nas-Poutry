@@ -583,3 +583,49 @@ main>header>.header-menu:not([open])>.header-actions{display:none!important}
     overflow-y:auto!important;
   }
 }
+
+
+/* Hard-layer the open header menu above all page content on mobile */
+@media(max-width:680px){
+  main{
+    position:relative!important;
+    z-index:10000!important;
+    isolation:isolate!important;
+    overflow:visible!important;
+  }
+  main>header{
+    position:relative!important;
+    z-index:10001!important;
+    isolation:isolate!important;
+    overflow:visible!important;
+  }
+  main>header>.header-menu{
+    position:static!important;
+    z-index:10002!important;
+  }
+  main>header>.header-menu>summary{
+    position:relative!important;
+    z-index:10004!important;
+  }
+  main>header>.header-menu[open]>.header-actions{
+    position:fixed!important;
+    top:112px!important;
+    right:12px!important;
+    left:auto!important;
+    bottom:auto!important;
+    transform:none!important;
+    z-index:2147483000!important;
+    display:grid!important;
+    width:min(330px,calc(100vw - 24px))!important;
+    max-height:calc(100dvh - 130px)!important;
+    overflow-y:auto!important;
+    overscroll-behavior:contain!important;
+    background:#fff!important;
+    border:1px solid #dfe7da!important;
+    box-shadow:0 24px 70px rgba(0,0,0,.42)!important;
+  }
+  body.dark-mode main>header>.header-menu[open]>.header-actions{
+    background:#1d251d!important;
+    border-color:#53634f!important;
+  }
+}
