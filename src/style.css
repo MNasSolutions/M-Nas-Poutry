@@ -925,3 +925,33 @@ body.dark-mode main>header>.header-menu>.header-actions{
   }
   .app>.sidebar>.mobile-nav .nav-links>.menu-close{grid-column:1!important}
 }
+
+
+/* Theme and logout controls inside the Farm Menu dropdown */
+.mobile-nav .nav-links>.theme-menu-toggle,
+.mobile-nav .nav-links>.logout-menu{
+  grid-column:1/-1!important;
+  justify-content:flex-start!important;
+  min-height:46px!important;
+  padding:11px 13px!important;
+  border-radius:9px!important;
+  font-weight:800!important;
+}
+.mobile-nav .nav-links>.theme-menu-toggle{
+  background:#354536!important;
+  border:1px solid #53634f!important;
+  color:#f2f6ed!important;
+}
+.mobile-nav .nav-links>.logout-menu{
+  background:#4a2925!important;
+  border:1px solid #76433b!important;
+  color:#ffd8d1!important;
+}
+.sidebar>.logout-side{
+  margin-top:6px!important;
+  background:#3a2421!important;
+  color:#ffd8d1!important;
+}
+@media(max-width:680px){
+  .app>.sidebar>.logout-side{display:none!important}
+}
