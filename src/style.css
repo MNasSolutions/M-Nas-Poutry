@@ -744,3 +744,47 @@ body.dark-mode main>header>.header-menu>.header-actions{
   }
   main>header>.header-menu>.header-actions>.header-menu-close{grid-column:1!important}
 }
+
+
+/* Ensure the Overview dropdown paints above the mobile farm-navigation bar */
+@media(max-width:680px){
+  .sidebar{
+    position:relative!important;
+    z-index:1!important;
+  }
+  .app>main{
+    position:relative!important;
+    z-index:2!important;
+    isolation:isolate!important;
+  }
+  .app>main>header{
+    position:relative!important;
+    z-index:3!important;
+    overflow:visible!important;
+  }
+  .app>main>header>.header-menu{
+    position:static!important;
+  }
+  .app>main>header>.header-menu[open]>.header-actions{
+    position:absolute!important;
+    top:calc(100% + 9px)!important;
+    right:0!important;
+    left:auto!important;
+    z-index:10!important;
+    display:grid!important;
+    box-sizing:border-box!important;
+    width:min(360px,calc(100vw - 24px))!important;
+    max-height:calc(100dvh - 145px)!important;
+    overflow-y:auto!important;
+    padding:48px 11px 11px!important;
+    background:#fff!important;
+    border:1px solid #dfe7da!important;
+    border-radius:14px!important;
+    box-shadow:0 22px 55px rgba(0,0,0,.3)!important;
+  }
+  body.dark-mode .app>main>header>.header-menu[open]>.header-actions{
+    background:#1d251d!important;
+    border-color:#53634f!important;
+    color:#e7ece4!important;
+  }
+}
