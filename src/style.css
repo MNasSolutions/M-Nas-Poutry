@@ -788,3 +788,140 @@ body.dark-mode main>header>.header-menu>.header-actions{
     color:#e7ece4!important;
   }
 }
+
+
+/* FINAL MOBILE FARM MENU: compact trigger with a proper dropdown panel */
+@media(max-width:680px){
+  .app{
+    display:block!important;
+    overflow:visible!important;
+  }
+  .app>.sidebar{
+    display:grid!important;
+    grid-template-columns:minmax(0,1fr)!important;
+    grid-template-rows:auto auto!important;
+    gap:10px!important;
+    position:relative!important;
+    z-index:500!important;
+    width:100%!important;
+    height:auto!important;
+    min-height:0!important;
+    padding:12px 13px!important;
+    overflow:visible!important;
+    white-space:normal!important;
+    background:#171b17!important;
+  }
+  .app>.sidebar>.brand{
+    grid-row:1!important;
+    padding:0 3px!important;
+    min-width:0!important;
+  }
+  .app>.sidebar>.mobile-nav{
+    display:block!important;
+    grid-row:2!important;
+    position:relative!important;
+    width:100%!important;
+    z-index:501!important;
+    margin:0!important;
+  }
+  .app>.sidebar>.mobile-nav>summary{
+    display:flex!important;
+    align-items:center!important;
+    width:100%!important;
+    min-height:46px!important;
+    padding:11px 13px!important;
+    border:1px solid #465141!important;
+    border-radius:10px!important;
+    background:#2b3429!important;
+    color:#fff!important;
+    cursor:pointer!important;
+    list-style:none!important;
+    gap:10px!important;
+    font-size:13px!important;
+    font-weight:800!important;
+  }
+  .app>.sidebar>.mobile-nav>summary::-webkit-details-marker{display:none!important}
+  .app>.sidebar>.mobile-nav>summary::after{
+    content:"⌄";
+    margin-left:auto;
+    color:#ffad55;
+    font-size:20px;
+    line-height:1;
+  }
+  .app>.sidebar>.mobile-nav[open]>summary::after{content:"⌃"}
+  .app>.sidebar>.mobile-nav .menu-current{
+    margin-left:auto!important;
+    max-width:45%!important;
+    overflow:hidden!important;
+    text-overflow:ellipsis!important;
+    white-space:nowrap!important;
+    color:#ffad55!important;
+  }
+  .app>.sidebar>.mobile-nav[open]>.nav-links{
+    display:grid!important;
+    position:absolute!important;
+    top:calc(100% + 8px)!important;
+    left:0!important;
+    right:0!important;
+    z-index:9999!important;
+    width:100%!important;
+    max-height:min(68vh,520px)!important;
+    overflow-y:auto!important;
+    overscroll-behavior:contain!important;
+    grid-template-columns:repeat(2,minmax(0,1fr))!important;
+    gap:7px!important;
+    padding:11px!important;
+    border:1px solid #53634f!important;
+    border-radius:13px!important;
+    background:#20271f!important;
+    box-shadow:0 20px 45px rgba(0,0,0,.38)!important;
+  }
+  .app>.sidebar>.mobile-nav .nav-links>button{
+    display:flex!important;
+    align-items:center!important;
+    justify-content:flex-start!important;
+    gap:9px!important;
+    width:100%!important;
+    min-width:0!important;
+    min-height:46px!important;
+    margin:0!important;
+    padding:11px!important;
+    border:1px solid #3b4738!important;
+    border-radius:9px!important;
+    background:#2b3429!important;
+    color:#e7eee2!important;
+    text-align:left!important;
+    white-space:normal!important;
+    font-size:12px!important;
+    font-weight:700!important;
+  }
+  .app>.sidebar>.mobile-nav .nav-links>button.selected{
+    background:#4a3824!important;
+    border-color:#a66a32!important;
+    color:#ffb15e!important;
+  }
+  .app>.sidebar>.mobile-nav .nav-links>.menu-close{
+    grid-column:1/-1!important;
+    justify-content:center!important;
+    background:#e98b2c!important;
+    color:#20251e!important;
+    border:0!important;
+  }
+  .app>.sidebar>.navtitle,
+  .app>.sidebar>.desktop-nav,
+  .app>.sidebar>.theme-side,
+  .app>.sidebar>.sidefoot{display:none!important}
+  .app>main{
+    position:relative!important;
+    z-index:1!important;
+    width:100%!important;
+    padding:18px 13px 20px!important;
+    overflow:visible!important;
+  }
+}
+@media(max-width:380px){
+  .app>.sidebar>.mobile-nav[open]>.nav-links{
+    grid-template-columns:minmax(0,1fr)!important;
+  }
+  .app>.sidebar>.mobile-nav .nav-links>.menu-close{grid-column:1!important}
+}
