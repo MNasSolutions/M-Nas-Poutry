@@ -4,7 +4,7 @@ export default async function handler(req,res){
  try{
   await ensureSchema();
   const email=String(req.body?.email||'').trim().toLowerCase(),password=String(req.body?.password||'');
-  if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email))return sendError(res,400,'Enter a valid email address.');
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return sendError(res,400,'Enter a valid email address.');
   if(password.length<12)return sendError(res,400,'Use a strong password with at least 12 characters.');
   const owner=String(process.env.SUPER_ADMIN_EMAIL||'').trim().toLowerCase();
   const role=owner&&email===owner?'super_admin':'user';
