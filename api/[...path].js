@@ -37,16 +37,25 @@ const routes = {
 };
 
 function resolveRoute(req) {
-  // Vercel normally supplies the catch-all segments as req.query.path.
-  // Fall back to req.url so routing also works when the runtime omits that field.
   const supplied = req.query?.path;
-  let segments = Array.isArray(supplied) ? supplied : supplied ? String(supplied).split('/') : [];
+  let segments = Array.isArray(supplied)
+    ? supplied
+    : supplied
+      ? String(supplied).split('/')
+      : [];
+
   if (!segments.length) {
+    // Avoid regex-based slash trimming: split/filter also handles encoded or
+    // repeated separators consistently across Vercel runtime variants.
     const pathname = String(req.url || '/').split('?')[0];
-    segments = pathname.replace(/^\\/+|\\/+$/g, '').split('/');
+    segments = pathname.split('/').filter(Boolean);
     if (segments[0] === 'api') segments = segments.slice(1);
   }
-  return segments.map(part => decodeURIComponent(String(part))).filter(Boolean).join('/');
+
+  return segments
+    .map(part => decodeURIComponent(String(part)))
+    .filter(Boolean)
+    .join('/');
 }
 
 export default async function handler(req, res) {
@@ -56,10 +65,23 @@ export default async function handler(req, res) {
   } catch {
     return res.status(400).json({ error: 'Invalid API route path.' });
   }
+
   const target = routes[key];
   if (!target) {
-    console.warn('Unmatched API route:', { key, url: req.url, queryPath: req.query?.path });
+    console.warn('Unmatched API route:', {
+      key,
+      url: req.url,
+      queryPath: req.query?.path
+    });
     return res.status(404).json({ error: 'API route not found.', route: key || null });
   }
-  return target(req, res);
+
+  try {
+    return await target(req, res);
+  } catch (error) {
+    console.error('API handler failed:', key, error);
+    if (!res.headersSent) {
+      return res.status(500).json({ error: 'The API request failed. Check the server logs for details.', route: key });
+    }
+  }
 }
