@@ -29,7 +29,7 @@ export default async function handler(req,res){
   }
   if(action==='item'&&req.method==='POST'){
    const warehouseId=String(req.body?.warehouseId||''),name=String(req.body?.name||'').trim().slice(0,120),category=String(req.body?.category||'Other').slice(0,60),unit=String(req.body?.unit||'pcs').slice(0,20),reorder=Number(req.body?.reorderLevel||0),cost=Number(req.body?.unitCost||0),supplier=String(req.body?.supplier||'').slice(0,120),expiryRaw=String(req.body?.expiryDate||''),expiry=expiryRaw||null;
-   if(!warehouseId||!name||!Number.isFinite(reorder)||reorder<0||!Number.isFinite(cost)||cost<0||(expiry&&!/^\\d{4}-\\d{2}-\\d{2}$/.test(expiry)))return sendError(res,400,'Enter a valid item, warehouse, reorder level, unit cost and expiry date.');
+   if(!warehouseId||!name||!Number.isFinite(reorder)||reorder<0||!Number.isFinite(cost)||cost<0||(expiry&&!/^\d{4}-\d{2}-\d{2}$/.test(expiry)))return sendError(res,400,'Enter a valid item, warehouse, reorder level, unit cost and expiry date.');
    const wh=await db().query('SELECT id FROM poultry_warehouses WHERE id=$1 AND organisation_id=$2',[warehouseId,orgId]);if(!wh.rowCount)return sendError(res,404,'Warehouse not found.');
    const r=await db().query('INSERT INTO poultry_inventory_items(organisation_id,warehouse_id,name,category,unit,reorder_level,unit_cost_ngn,supplier,expiry_date) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *',[orgId,warehouseId,name,category,unit,reorder,cost,supplier,expiry]);
    return res.status(201).json({item:r.rows[0]});
