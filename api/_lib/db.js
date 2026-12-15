@@ -117,6 +117,15 @@ export async function ensureSchema(){
   await p.query(`CREATE INDEX IF NOT EXISTS poultry_payments_org_created_idx
     ON poultry_payments(organisation_id,created_at DESC)`);
 
+  await p.query(`CREATE TABLE IF NOT EXISTS poultry_farm_data(
+    farm_id UUID PRIMARY KEY REFERENCES poultry_farms(id) ON DELETE CASCADE,
+    organisation_id UUID NOT NULL REFERENCES poultry_organisations(id) ON DELETE CASCADE,
+    data JSONB NOT NULL DEFAULT '{}'::jsonb,
+    updated_by UUID REFERENCES poultry_users(id) ON DELETE SET NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  )`);
+  await p.query(`CREATE INDEX IF NOT EXISTS poultry_farm_data_org_idx ON poultry_farm_data(organisation_id)`);
+
   await p.query(`CREATE TABLE IF NOT EXISTS poultry_audit_logs(
     id BIGSERIAL PRIMARY KEY,
     organisation_id UUID REFERENCES poultry_organisations(id) ON DELETE SET NULL,
