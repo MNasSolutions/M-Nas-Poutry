@@ -70,6 +70,12 @@ export async function ensureSchema(){
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   )`);
 
+  await p.query(`ALTER TABLE poultry_inventory_plans
+    ADD COLUMN IF NOT EXISTS discount_price_ngn NUMERIC(12,2),
+    ADD COLUMN IF NOT EXISTS discount_label TEXT NOT NULL DEFAULT '',
+    ADD COLUMN IF NOT EXISTS trial_days INTEGER NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS features JSONB NOT NULL DEFAULT '[]'::jsonb,
+    ADD COLUMN IF NOT EXISTS sort_order INTEGER NOT NULL DEFAULT 0`);
   await p.query(`CREATE TABLE IF NOT EXISTS poultry_subscriptions(
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     organisation_id UUID NOT NULL REFERENCES poultry_organisations(id) ON DELETE CASCADE,
