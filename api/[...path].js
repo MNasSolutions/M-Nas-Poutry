@@ -21,7 +21,7 @@ const routes = {
   'auth/me': authMe,
   'auth/register': authRegister,
   'auth/setup-status': authSetupStatus,
-  'data': legacyData,
+  data: legacyData,
   'enterprise/bootstrap': enterpriseBootstrap,
   'enterprise/capacity-requests': capacityRequests,
   'enterprise/data': enterpriseData,
@@ -31,15 +31,33 @@ const routes = {
   'enterprise/migration-status': migrationStatus,
   'enterprise/organisation': organisation,
   'site-settings': siteSettings,
-  'users': users
+  users
 };
 
+function resolveRoute(req) {
+  // Vercel normally supplies the catch-all segments as req.query.path.
+  // Fall back to req.url so routing also works when the runtime omits that field.
+  const supplied = req.query?.path;
+  let segments = Array.isArray(supplied) ? supplied : supplied ? String(supplied).split('/') : [];
+  if (!segments.length) {
+    const pathname = String(req.url || '/').split('?')[0];
+    segments = pathname.replace(/^\\/+|\\/+$/g, '').split('/');
+    if (segments[0] === 'api') segments = segments.slice(1);
+  }
+  return segments.map(part => decodeURIComponent(String(part))).filter(Boolean).join('/');
+}
+
 export default async function handler(req, res) {
-  const route = req.query?.path;
-  const key = (Array.isArray(route) ? route : String(route || '').split('/'))
-    .filter(Boolean)
-    .join('/');
+  let key;
+  try {
+    key = resolveRoute(req);
+  } catch {
+    return res.status(400).json({ error: 'Invalid API route path.' });
+  }
   const target = routes[key];
-  if (!target) return res.status(404).json({ error: 'API route not found.' });
+  if (!target) {
+    console.warn('Unmatched API route:', { key, url: req.url, queryPath: req.query?.path });
+    return res.status(404).json({ error: 'API route not found.', route: key || null });
+  }
   return target(req, res);
 }
