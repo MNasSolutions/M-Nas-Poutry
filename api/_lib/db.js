@@ -1,6 +1,7 @@
 import pg from 'pg';
 const { Pool } = pg;
 let pool;
+let schemaPromise;
 
 export function db(){
   if(!process.env.POSTGRES_URL)throw new Error('POSTGRES_URL is not configured in Vercel.');
@@ -9,6 +10,8 @@ export function db(){
 }
 
 export async function ensureSchema(){
+  if(schemaPromise)return schemaPromise;
+  schemaPromise=(async()=>{
   const p=db();
   await p.query(`CREATE TABLE IF NOT EXISTS poultry_users(id UUID PRIMARY KEY DEFAULT gen_random_uuid(),email TEXT NOT NULL UNIQUE,password_hash TEXT NOT NULL,role TEXT NOT NULL DEFAULT 'user',created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
   await p.query("DO $mnas$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='poultry_users_role_check' AND pg_get_constraintdef(oid) LIKE '%super_admin%') THEN ALTER TABLE poultry_users DROP CONSTRAINT IF EXISTS poultry_users_role_check; ALTER TABLE poultry_users ADD CONSTRAINT poultry_users_role_check CHECK (role IN ('super_admin','admin','user')); END IF; END $mnas$;");
@@ -129,4 +132,6 @@ export async function ensureSchema(){
 
   const owner=String(process.env.SUPER_ADMIN_EMAIL||'').trim().toLowerCase();
   if(owner)await p.query("UPDATE poultry_users SET role='super_admin' WHERE lower(email)=$1",[owner]);
+  })();
+  try{await schemaPromise;}catch(error){schemaPromise=null;throw error;}
 }
