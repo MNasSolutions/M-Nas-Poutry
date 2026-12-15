@@ -126,6 +126,47 @@ export async function ensureSchema(){
   )`);
   await p.query(`CREATE INDEX IF NOT EXISTS poultry_farm_data_org_idx ON poultry_farm_data(organisation_id)`);
 
+  await p.query(`CREATE TABLE IF NOT EXISTS poultry_warehouses(
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    organisation_id UUID NOT NULL REFERENCES poultry_organisations(id) ON DELETE CASCADE,
+    farm_id UUID REFERENCES poultry_farms(id) ON DELETE SET NULL,
+    name TEXT NOT NULL,
+    location TEXT NOT NULL DEFAULT '',
+    created_by UUID REFERENCES poultry_users(id) ON DELETE SET NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE(organisation_id,name)
+  )`);
+  await p.query(`CREATE INDEX IF NOT EXISTS poultry_warehouses_org_idx ON poultry_warehouses(organisation_id)`);
+  await p.query(`CREATE TABLE IF NOT EXISTS poultry_inventory_items(
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    organisation_id UUID NOT NULL REFERENCES poultry_organisations(id) ON DELETE CASCADE,
+    warehouse_id UUID NOT NULL REFERENCES poultry_warehouses(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    category TEXT NOT NULL DEFAULT 'Other',
+    unit TEXT NOT NULL DEFAULT 'pcs',
+    quantity NUMERIC(14,3) NOT NULL DEFAULT 0 CHECK(quantity>=0),
+    reorder_level NUMERIC(14,3) NOT NULL DEFAULT 0 CHECK(reorder_level>=0),
+    unit_cost_ngn NUMERIC(14,2) NOT NULL DEFAULT 0 CHECK(unit_cost_ngn>=0),
+    supplier TEXT NOT NULL DEFAULT '',
+    expiry_date DATE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  )`);
+  await p.query(`CREATE INDEX IF NOT EXISTS poultry_inventory_org_warehouse_idx ON poultry_inventory_items(organisation_id,warehouse_id)`);
+  await p.query(`CREATE TABLE IF NOT EXISTS poultry_stock_movements(
+    id BIGSERIAL PRIMARY KEY,
+    organisation_id UUID NOT NULL REFERENCES poultry_organisations(id) ON DELETE CASCADE,
+    warehouse_id UUID NOT NULL REFERENCES poultry_warehouses(id) ON DELETE CASCADE,
+    item_id UUID NOT NULL REFERENCES poultry_inventory_items(id) ON DELETE CASCADE,
+    movement_type TEXT NOT NULL CHECK(movement_type IN ('receive','issue','adjust')),
+    quantity NUMERIC(14,3) NOT NULL CHECK(quantity>0),
+    reference TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT '',
+    actor_user_id UUID REFERENCES poultry_users(id) ON DELETE SET NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  )`);
+  await p.query(`CREATE INDEX IF NOT EXISTS poultry_stock_movements_item_idx ON poultry_stock_movements(item_id,created_at DESC)`);
+
   await p.query(`CREATE TABLE IF NOT EXISTS poultry_audit_logs(
     id BIGSERIAL PRIMARY KEY,
     organisation_id UUID REFERENCES poultry_organisations(id) ON DELETE SET NULL,
