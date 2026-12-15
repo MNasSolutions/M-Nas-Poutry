@@ -1,3 +1,4 @@
+import {randomUUID} from 'node:crypto';
 import {db,ensureSchema} from '../_lib/db.js';
 import {getSession,sendError} from '../_lib/session.js';
 export default async function handler(req,res){
@@ -15,7 +16,7 @@ export default async function handler(req,res){
    const client=await db().connect();
    try{
     await client.query('BEGIN');
-    const slug='org-'+crypto.randomUUID().replace(/-/g,'');
+    const slug='org-'+randomUUID().replace(/-/g,'');
     const org=await client.query('INSERT INTO poultry_organisations(name,slug,created_by) VALUES($1,$2,$3) RETURNING id,name,slug',[name,slug,user.id]);
     await client.query(`INSERT INTO poultry_organisation_members(organisation_id,user_id,role,is_default) VALUES($1,$2,'owner',FALSE)`,[org.rows[0].id,user.id]);
     const farm=await client.query(`INSERT INTO poultry_farms(organisation_id,name,location,phone,is_default,created_by) VALUES($1,$2,$3,'',TRUE,$4) RETURNING id,name,location,is_default`,[org.rows[0].id,farmName,location,user.id]);
