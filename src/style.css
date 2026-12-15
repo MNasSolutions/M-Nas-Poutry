@@ -984,3 +984,11 @@ body.dark-mode .donut-hole,body.dark-mode .circle-kpi>div{background:#1d251d}
   main>header{align-items:flex-start;gap:12px;flex-wrap:wrap}
   .farm-switcher{width:100%;min-width:0}
 }
+
+
+.read-only main .panel input,
+.read-only main .panel select,
+.read-only main .panel textarea,
+.read-only main .panel button,
+.read-only main .panel .quick button { pointer-events:none; opacity:.58; }
+.read-only main .panel form { opacity:.78; }
