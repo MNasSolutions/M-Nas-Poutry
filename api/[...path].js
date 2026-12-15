@@ -14,6 +14,7 @@ import migrationStatus from '../server/api/enterprise/migration-status.js';
 import organisation from '../server/api/enterprise/organisation.js';
 import siteSettings from '../server/api/site-settings.js';
 import users from '../server/api/users.js';
+import plans from '../server/api/enterprise/plans.js';
 
 const routes = {
   'auth/login': authLogin,
@@ -30,6 +31,7 @@ const routes = {
   'enterprise/members': members,
   'enterprise/migration-status': migrationStatus,
   'enterprise/organisation': organisation,
+  'enterprise/plans': plans,
   'site-settings': siteSettings,
   users
 };
