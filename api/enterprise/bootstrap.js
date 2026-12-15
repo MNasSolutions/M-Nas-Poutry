@@ -4,7 +4,7 @@ export default async function handler(req,res){
  if(req.method!=='GET')return res.status(405).json({error:'Method not allowed'});
  try{
   await ensureSchema();const user=await getSession(req);if(!user)return sendError(res,401,'Please sign in.');
-  const orgs=await db().query(`SELECT o.id,o.name,o.slug,m.role,m.is_default
+  const orgs=await db().query(`SELECT o.id,o.name,o.slug,m.role,m.permissions,m.is_default
    FROM poultry_organisation_members m JOIN poultry_organisations o ON o.id=m.organisation_id
    WHERE m.user_id=$1 AND o.status='active' ORDER BY m.is_default DESC,o.created_at ASC`,[user.id]);
   if(!orgs.rowCount)return sendError(res,409,'Your account has no active organisation. Contact support.');
