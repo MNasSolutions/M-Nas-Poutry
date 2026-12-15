@@ -132,6 +132,66 @@ export async function ensureSchema(){
 
   const owner=String(process.env.SUPER_ADMIN_EMAIL||'').trim().toLowerCase();
   if(owner)await p.query("UPDATE poultry_users SET role='super_admin' WHERE lower(email)=$1",[owner]);
+
+  // Idempotent metadata backfill: one initial organisation and default farm per existing account.
+  // The legacy poultry_user_data JSONB payload is read only and remains untouched.
+  await p.query(`INSERT INTO poultry_organisations(name,slug,created_by)
+    SELECT COALESCE(NULLIF(d.data->'profile'->>'farm',''), split_part(u.email,'@',1) || ' Poultry'),
+           'org-' || replace(u.id::text,'-',''), u.id
+    FROM poultry_users u
+    LEFT JOIN poultry_user_data d ON d.user_id=u.id
+    WHERE NOT EXISTS (SELECT 1 FROM poultry_organisation_members m WHERE m.user_id=u.id)
+    ON CONFLICT(slug) DO NOTHING`);
+  await p.query(`INSERT INTO poultry_organisation_members(organisation_id,user_id,role,is_default)
+    SELECT o.id,u.id,'owner',TRUE
+    FROM poultry_users u
+    JOIN poultry_organisations o ON o.slug='org-' || replace(u.id::text,'-','')
+    ON CONFLICT(organisation_id,user_id) DO NOTHING`);
+  await p.query(`INSERT INTO poultry_farms(organisation_id,name,location,phone,is_default,created_by)
+    SELECT o.id,
+      COALESCE(NULLIF(d.data->'profile'->>'farm',''),'My Poultry Farm'),
+      COALESCE(d.data->'profile'->>'location',''),
+      COALESCE(d.data->'profile'->>'phone',''),
+      TRUE,u.id
+    FROM poultry_users u
+    JOIN poultry_organisation_members m ON m.user_id=u.id AND m.is_default=TRUE
+    JOIN poultry_organisations o ON o.id=m.organisation_id
+    LEFT JOIN poultry_user_data d ON d.user_id=u.id
+    WHERE NOT EXISTS (SELECT 1 FROM poultry_farms f WHERE f.organisation_id=o.id AND f.is_default=TRUE)`);
   })();
   try{await schemaPromise;}catch(error){schemaPromise=null;throw error;}
+}
+
+
+export async function ensureUserOrganisation(client,userId){
+  const userResult=await client.query('SELECT id,email FROM poultry_users WHERE id=$1',[userId]);
+  if(!userResult.rowCount)throw new Error('New account was not found while creating its organisation.');
+  const user=userResult.rows[0];
+  const dataResult=await client.query('SELECT data FROM poultry_user_data WHERE user_id=$1',[userId]);
+  const profile=dataResult.rows[0]?.data?.profile||{};
+  const farmName=String(profile.farm||'My Poultry Farm').slice(0,120);
+  const location=String(profile.location||'').slice(0,180);
+  const phone=String(profile.phone||'').slice(0,40);
+  const orgName=farmName||String(user.email).split('@')[0]+' Poultry';
+  const slug='org-'+String(user.id).replace(/-/g,'');
+  const org=await client.query(
+    `INSERT INTO poultry_organisations(name,slug,created_by)
+     VALUES($1,$2,$3)
+     ON CONFLICT(slug) DO UPDATE SET name=EXCLUDED.name
+     RETURNING id`,
+    [orgName,slug,user.id]
+  );
+  await client.query(
+    `INSERT INTO poultry_organisation_members(organisation_id,user_id,role,is_default)
+     VALUES($1,$2,'owner',TRUE)
+     ON CONFLICT(organisation_id,user_id) DO NOTHING`,
+    [org.rows[0].id,user.id]
+  );
+  await client.query(
+    `INSERT INTO poultry_farms(organisation_id,name,location,phone,is_default,created_by)
+     VALUES($1,$2,$3,$4,TRUE,$5)
+     ON CONFLICT DO NOTHING`,
+    [org.rows[0].id,farmName,location,phone,user.id]
+  );
+  return org.rows[0].id;
 }
