@@ -11,6 +11,7 @@ export default async function handler(req,res){
   const user=await getSession(req);
   if(!user)return sendError(res,401,'Please sign in.');
   const pool=db();
+  await pool.query("UPDATE poultry_subscriptions SET status='expired',updated_at=NOW() WHERE status='active' AND current_period_ends_at IS NOT NULL AND current_period_ends_at<=NOW()");
   if(req.method==='GET'){
    const setting=await pool.query("SELECT setting_value FROM poultry_site_settings WHERE setting_key='manualPaymentAccounts'");
    const accounts=setting.rows[0]?.setting_value||[];
