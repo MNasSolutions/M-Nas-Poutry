@@ -1011,3 +1011,15 @@ body.dark-mode .panel input,body.dark-mode .panel select,body.dark-mode .panel t
  background:#202820;color:#f0f4ed;border-color:#53634f
 }
 @media(max-width:680px){.form input,.form select,.form textarea,.panel input,.panel select,.panel textarea{min-height:50px;font-size:16px!important;padding:13px 14px}.form{gap:14px}.panel{min-width:0;overflow:visible}}
+
+
+/* Subscription status card on the farm overview */
+.subscription-overview{display:grid;grid-template-columns:minmax(180px,.8fr) minmax(260px,1.2fr);gap:22px;align-items:center;padding:8px 0}
+.subscription-kicker{display:block;color:#a16a2d;font-size:10px;font-weight:900;letter-spacing:1.3px}
+.subscription-overview h3{font-size:22px;margin:7px 0 10px}
+.subscription-status{display:inline-flex;align-items:center;border-radius:999px;padding:6px 11px;font-size:10px;font-weight:900;letter-spacing:.7px}
+.subscription-status.is-active{background:#e5f5e8;color:#176b35}
+.subscription-status.is-pending{background:#fff0d9;color:#86520b}
+.subscription-overview-details p{margin:0 0 14px;color:var(--muted,#7a8178);font-size:13px}
+.subscription-overview-details .primary{margin-top:10px}
+@media(max-width:680px){.subscription-overview{grid-template-columns:1fr;gap:12px}}
