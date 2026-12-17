@@ -992,3 +992,22 @@ body.dark-mode .donut-hole,body.dark-mode .circle-kpi>div{background:#1d251d}
 .read-only main .panel button,
 .read-only main .panel .quick button { pointer-events:none; opacity:.58; }
 .read-only main .panel form { opacity:.78; }
+
+
+/* Reliable mobile form controls and visible input containers */
+.form label{display:grid;gap:8px;min-width:0;width:100%;font-weight:700}
+.form input,.form select,.form textarea,.panel input,.panel select,.panel textarea{
+ display:block;box-sizing:border-box;width:100%;min-width:0;min-height:48px;padding:12px 14px;
+ border:1.5px solid #d7ded3;border-radius:11px;background:#fff;color:#253025;
+ font:inherit;font-size:16px;line-height:1.4;opacity:1;visibility:visible;
+ -webkit-appearance:none;appearance:none;-webkit-user-select:text;user-select:text;touch-action:manipulation
+}
+.form input:focus,.form select:focus,.form textarea:focus,.panel input:focus,.panel select:focus,.panel textarea:focus{
+ outline:3px solid rgba(233,139,44,.22);border-color:#e98b2c;background:#fff
+}
+.form input::placeholder,.panel input::placeholder,.panel textarea::placeholder{color:#7a8577;opacity:1}
+body.dark-mode .form input,body.dark-mode .form select,body.dark-mode .form textarea,
+body.dark-mode .panel input,body.dark-mode .panel select,body.dark-mode .panel textarea{
+ background:#202820;color:#f0f4ed;border-color:#53634f
+}
+@media(max-width:680px){.form input,.form select,.form textarea,.panel input,.panel select,.panel textarea{min-height:50px;font-size:16px!important;padding:13px 14px}.form{gap:14px}.panel{min-width:0;overflow:visible}}
