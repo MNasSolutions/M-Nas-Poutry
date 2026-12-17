@@ -1,0 +1,74 @@
+import authLogin from '../server/api/auth/login.js';
+import authLogout from '../server/api/auth/logout.js';
+import authMe from '../server/api/auth/me.js';
+import authRegister from '../server/api/auth/register.js';
+import authSetupStatus from '../server/api/auth/setup-status.js';
+import legacyData from '../server/api/data.js';
+import enterpriseBootstrap from '../server/api/enterprise/bootstrap.js';
+import capacityRequests from '../server/api/enterprise/capacity-requests.js';
+import enterpriseData from '../server/api/enterprise/data.js';
+import farms from '../server/api/enterprise/farms.js';
+import inventory from '../server/api/enterprise/inventory.js';
+import members from '../server/api/enterprise/members.js';
+import migrationStatus from '../server/api/enterprise/migration-status.js';
+import organisation from '../server/api/enterprise/organisation.js';
+import siteSettings from '../server/api/site-settings.js';
+import users from '../server/api/users.js';
+import plans from '../server/api/enterprise/plans.js';
+
+const routes = {
+  'auth/login': authLogin,
+  'auth/logout': authLogout,
+  'auth/me': authMe,
+  'auth/register': authRegister,
+  'auth/setup-status': authSetupStatus,
+  data: legacyData,
+  'enterprise/bootstrap': enterpriseBootstrap,
+  'enterprise/capacity-requests': capacityRequests,
+  'enterprise/data': enterpriseData,
+  'enterprise/farms': farms,
+  'enterprise/inventory': inventory,
+  'enterprise/members': members,
+  'enterprise/migration-status': migrationStatus,
+  'enterprise/organisation': organisation,
+  'enterprise/plans': plans,
+  'site-settings': siteSettings,
+  users
+};
+
+function resolveRoute(req) {
+  const supplied = req.query?.path;
+  let segments = Array.isArray(supplied)
+    ? supplied
+    : supplied
+      ? String(supplied).split('/')
+      : [];
+  if (!segments.length) {
+    const pathname = String(req.url || '/').split('?')[0];
+    segments = pathname.split('/').filter(Boolean);
+    if (segments[0] === 'api') segments = segments.slice(1);
+  }
+  return segments.map(part => decodeURIComponent(String(part))).filter(Boolean).join('/');
+}
+
+export default async function handler(req, res) {
+  let key;
+  try {
+    key = resolveRoute(req);
+  } catch {
+    return res.status(400).json({ error: 'Invalid API route path.' });
+  }
+  const target = routes[key];
+  if (!target) {
+    console.warn('Unmatched API route:', { key, url: req.url, queryPath: req.query?.path });
+    return res.status(404).json({ error: 'API route not found.', route: key || null });
+  }
+  try {
+    return await target(req, res);
+  } catch (error) {
+    console.error('API handler failed:', key, error);
+    if (!res.headersSent) {
+      return res.status(500).json({ error: 'The API request failed. Check the server logs for details.', route: key });
+    }
+  }
+}
