@@ -1023,3 +1023,14 @@ body.dark-mode .panel input,body.dark-mode .panel select,body.dark-mode .panel t
 .subscription-overview-details p{margin:0 0 14px;color:var(--muted,#7a8178);font-size:13px}
 .subscription-overview-details .primary{margin-top:10px}
 @media(max-width:680px){.subscription-overview{grid-template-columns:1fr;gap:12px}}
+
+
+/* Tier-specific subscription dashboards */
+.plan-card-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:10px 0}
+.plan-card{min-width:0;border:1px solid var(--line,#e4e8e1);border-radius:17px;padding:18px;background:var(--panel,#fff);display:flex;flex-direction:column;gap:10px}
+.plan-card.plan-current{border:2px solid var(--accent,#e98b2c);box-shadow:0 8px 24px rgba(233,139,44,.10)}
+.plan-card-top{display:flex;align-items:center;justify-content:space-between;gap:8px}.plan-tier{font-size:10px;font-weight:900;letter-spacing:1px;color:#a56828}.plan-current-pill{font-size:9px;font-weight:900;background:#e8f5e9;color:#236c37;padding:5px 8px;border-radius:99px}
+.plan-card h3{font-size:21px;margin:0}.plan-price{font-size:27px;font-weight:900;letter-spacing:-1px}.plan-price small{font-size:11px;font-weight:600;color:var(--muted,#777);letter-spacing:0}.plan-capacity{font-size:12px;color:var(--muted,#777);margin:0}.plan-card ul{list-style:none;padding:0;margin:0 0 8px;display:grid;gap:7px;flex:1}.plan-card li{font-size:12px;line-height:1.4}.plan-card button{width:100%;margin-top:auto}
+.plan-dashboard-head{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}.plan-dashboard-head h2{margin:7px 0;font-size:25px}.plan-dashboard-head p{margin:0;color:var(--muted,#777);font-size:13px}.plan-dashboard-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:16px 0}.plan-dashboard-tile{padding:15px;border:1px solid var(--line,#e4e8e1);border-radius:13px;display:grid;gap:7px;min-width:0}.plan-dashboard-tile b{font-size:11px;color:var(--muted,#777)}.plan-dashboard-tile strong{font-size:22px;overflow-wrap:anywhere}.plan-dashboard-tile small{font-size:10px;color:var(--muted,#777)}.plan-feature-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px}.plan-feature-grid>div{border:1px solid var(--line,#e4e8e1);border-radius:13px;padding:15px}.plan-feature-grid h4{margin:0 0 7px}.plan-feature-grid p{font-size:12px;color:var(--muted,#777);min-height:34px}.plan-feature-grid button{margin-top:5px}
+@media(max-width:900px){.plan-card-grid{grid-template-columns:1fr}.plan-dashboard-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.plan-dashboard-grid,.plan-feature-grid{grid-template-columns:1fr}.plan-dashboard-head{align-items:flex-start}}
