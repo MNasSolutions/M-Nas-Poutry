@@ -3,7 +3,7 @@ import {getSession,sendError} from '../_lib/session.js';
 
 const textValue=(v,max=180)=>String(v??'').trim().slice(0,max);
 const money=v=>Number.isFinite(Number(v))&&Number(v)>=0;
-const addMonthSql="NOW() + INTERVAL '1 month'";
+const periodEndSql="CASE billing_interval WHEN 'weekly' THEN NOW() + INTERVAL '1 week' WHEN 'yearly' THEN NOW() + INTERVAL '1 year' ELSE NOW() + INTERVAL '1 month' END";
 
 export default async function handler(req,res){
  try{
@@ -24,7 +24,7 @@ export default async function handler(req,res){
       LEFT JOIN poultry_inventory_plans p ON p.id=s.plan_id
       ORDER BY pay.created_at DESC LIMIT 300`),
      pool.query("SELECT id,code,name,monthly_price_ngn,discount_price_ngn,discount_label,max_items,max_warehouses,features FROM poultry_inventory_plans WHERE is_active=TRUE ORDER BY sort_order,monthly_price_ngn"),
-     pool.query(`SELECT s.id,s.status,s.monthly_price_ngn,s.starts_at,s.current_period_ends_at,s.created_at,o.id AS organisation_id,o.name AS organisation_name,u.email AS customer_email,p.name AS plan_name FROM poultry_subscriptions s JOIN poultry_organisations o ON o.id=s.organisation_id LEFT JOIN poultry_users u ON u.id=o.created_by LEFT JOIN poultry_inventory_plans p ON p.id=s.plan_id ORDER BY s.created_at DESC LIMIT 300`)
+     pool.query(`SELECT s.id,s.status,s.billing_interval,s.monthly_price_ngn,s.starts_at,s.current_period_ends_at,s.created_at,o.id AS organisation_id,o.name AS organisation_name,u.email AS customer_email,p.name AS plan_name FROM poultry_subscriptions s JOIN poultry_organisations o ON o.id=s.organisation_id LEFT JOIN poultry_users u ON u.id=o.created_by LEFT JOIN poultry_inventory_plans p ON p.id=s.plan_id ORDER BY s.created_at DESC LIMIT 300`)
     ]);
     return res.status(200).json({accounts,payments:payments.rows,plans:plans.rows,subscriptions:subscriptions.rows});
    }
@@ -50,6 +50,8 @@ export default async function handler(req,res){
   if(req.method==='POST'){
    const orgId=textValue(req.body?.organisationId,80),planId=textValue(req.body?.planId,80);
    const gateway=textValue(req.body?.gateway,30),reference=textValue(req.body?.paymentReference,120);
+   const billingInterval=textValue(req.body?.billingInterval,20)||'monthly';
+   if(!['weekly','monthly','yearly'].includes(billingInterval))return sendError(res,400,'Choose weekly, monthly or yearly billing.');
    const senderName=textValue(req.body?.senderName,100);
    if(!['opay','moniepoint','demo'].includes(gateway))return sendError(res,400,'Choose Demo checkout, OPay or Moniepoint.');
    if(reference.length<5||(gateway!=='demo'&&senderName.length<2))return sendError(res,400,gateway==='demo'?'Enter a demo transaction reference.':'Enter the transfer sender name and transaction reference.');
@@ -57,7 +59,8 @@ export default async function handler(req,res){
    if(!membership.rowCount||!['owner','admin'].includes(membership.rows[0].role))return sendError(res,403,'Only organisation owners or administrators can submit subscription payments.');
    const plan=await pool.query("SELECT * FROM poultry_inventory_plans WHERE id=$1 AND is_active=TRUE",[planId]);
    if(!plan.rowCount)return sendError(res,404,'This subscription plan is no longer available.');
-   const p=plan.rows[0],amount=Number(p.discount_price_ngn??p.monthly_price_ngn);
+   const p=plan.rows[0],base=Number(p.discount_price_ngn??p.monthly_price_ngn);
+   const amount=billingInterval==='weekly'?Math.ceil(base/4):billingInterval==='yearly'?base*12:base;
    if(!money(amount))return sendError(res,400,'The selected plan has an invalid price.');
    const setting=await pool.query("SELECT setting_value FROM poultry_site_settings WHERE setting_key='manualPaymentAccounts'");
    const accounts=setting.rows[0]?.setting_value||[];
@@ -68,12 +71,12 @@ export default async function handler(req,res){
    try{
     await client.query('BEGIN');
     const sub=await client.query(`INSERT INTO poultry_subscriptions(organisation_id,plan_id,status,billing_interval,monthly_price_ngn)
-      VALUES($1,$2,'pending','monthly',$3) RETURNING id`,[orgId,planId,amount]);
+      VALUES($1,$2,'pending',$3,$4) RETURNING id`,[orgId,planId,billingInterval,amount]);
     const payment=await client.query(`INSERT INTO poultry_payments(organisation_id,subscription_id,gateway,payment_reference,amount_ngn,status,gateway_response)
       VALUES($1,$2,$3,$4,$5,'pending',$6::jsonb) RETURNING id,payment_reference,amount_ngn,status,created_at`,
       [orgId,sub.rows[0].id,gateway==='demo'?'demo':('manual_'+gateway),reference,amount,JSON.stringify({senderName:gateway==='demo'?'DEMO MODE':senderName,submittedBy:user.id,method:gateway,demo:gateway==='demo'})]);
     await client.query('COMMIT');
-    return res.status(201).json({payment:payment.rows[0],message:'Payment submitted. Your subscription will activate after the Super Admin verifies the transfer.'});
+    return res.status(201).json({payment:payment.rows[0],message:'Request submitted for '+billingInterval+' billing. Super Admin approval activates the selected plan.'});
    }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
   }
   if(req.method==='PATCH'){
@@ -97,7 +100,7 @@ export default async function handler(req,res){
     if(decision==='approve'){
      await client.query("UPDATE poultry_payments SET status='verified',verified_at=NOW() WHERE id=$1",[paymentId]);
      await client.query("UPDATE poultry_subscriptions SET status='cancelled',updated_at=NOW() WHERE organisation_id=$1 AND status='active' AND id<>$2",[payment.organisation_id,payment.subscription_id]);
-     await client.query(`UPDATE poultry_subscriptions SET status='active',starts_at=NOW(),current_period_ends_at=${addMonthSql},next_billing_at=${addMonthSql},updated_at=NOW() WHERE id=$1 AND status='pending'`,[payment.subscription_id]);
+     await client.query(`UPDATE poultry_subscriptions SET status='active',starts_at=NOW(),current_period_ends_at=${periodEndSql},next_billing_at=${periodEndSql},updated_at=NOW() WHERE id=$1 AND status='pending'`,[payment.subscription_id]);
     }else{
      await client.query("UPDATE poultry_payments SET status='failed' WHERE id=$1",[paymentId]);
      await client.query("UPDATE poultry_subscriptions SET status='cancelled',updated_at=NOW() WHERE id=$1 AND status='pending'",[payment.subscription_id]);
