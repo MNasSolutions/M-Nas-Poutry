@@ -51,8 +51,8 @@ export default async function handler(req,res){
    const orgId=textValue(req.body?.organisationId,80),planId=textValue(req.body?.planId,80);
    const gateway=textValue(req.body?.gateway,30),reference=textValue(req.body?.paymentReference,120);
    const senderName=textValue(req.body?.senderName,100);
-   if(!['opay','moniepoint'].includes(gateway))return sendError(res,400,'Choose OPay or Moniepoint.');
-   if(reference.length<5||senderName.length<2)return sendError(res,400,'Enter the transfer sender name and transaction reference.');
+   if(!['opay','moniepoint','demo'].includes(gateway))return sendError(res,400,'Choose Demo checkout, OPay or Moniepoint.');
+   if(reference.length<5||(gateway!=='demo'&&senderName.length<2))return sendError(res,400,gateway==='demo'?'Enter a demo transaction reference.':'Enter the transfer sender name and transaction reference.');
    const membership=await pool.query("SELECT role FROM poultry_organisation_members WHERE organisation_id=$1 AND user_id=$2",[orgId,user.id]);
    if(!membership.rowCount||!['owner','admin'].includes(membership.rows[0].role))return sendError(res,403,'Only organisation owners or administrators can submit subscription payments.');
    const plan=await pool.query("SELECT * FROM poultry_inventory_plans WHERE id=$1 AND is_active=TRUE",[planId]);
@@ -61,9 +61,9 @@ export default async function handler(req,res){
    if(!money(amount))return sendError(res,400,'The selected plan has an invalid price.');
    const setting=await pool.query("SELECT setting_value FROM poultry_site_settings WHERE setting_key='manualPaymentAccounts'");
    const accounts=setting.rows[0]?.setting_value||[];
-   if(!accounts.some(a=>String(a.method).toLowerCase()===gateway))return sendError(res,409,'This payment method is not configured yet. Please contact the platform administrator.');
-   const existing=await pool.query("SELECT id FROM poultry_subscriptions WHERE organisation_id=$1 AND status IN ('pending','active','past_due') ORDER BY created_at DESC LIMIT 1",[orgId]);
-   if(existing.rowCount)return sendError(res,409,'Your organisation already has a pending or active subscription. Check its status before submitting another payment.');
+   if(gateway!=='demo'&&!accounts.some(a=>String(a.method).toLowerCase()===gateway))return sendError(res,409,'This payment method is not configured yet. Please contact the platform administrator.');
+   const existing=await pool.query("SELECT id FROM poultry_subscriptions WHERE organisation_id=$1 AND status='pending' ORDER BY created_at DESC LIMIT 1",[orgId]);
+   if(existing.rowCount)return sendError(res,409,'Your organisation already has a subscription change awaiting review. Wait for the Super Admin to approve or reject it.');
    const client=await pool.connect();
    try{
     await client.query('BEGIN');
@@ -71,7 +71,7 @@ export default async function handler(req,res){
       VALUES($1,$2,'pending','monthly',$3) RETURNING id`,[orgId,planId,amount]);
     const payment=await client.query(`INSERT INTO poultry_payments(organisation_id,subscription_id,gateway,payment_reference,amount_ngn,status,gateway_response)
       VALUES($1,$2,$3,$4,$5,'pending',$6::jsonb) RETURNING id,payment_reference,amount_ngn,status,created_at`,
-      [orgId,sub.rows[0].id,'manual_'+gateway,reference,amount,JSON.stringify({senderName,submittedBy:user.id,method:gateway})]);
+      [orgId,sub.rows[0].id,gateway==='demo'?'demo':('manual_'+gateway),reference,amount,JSON.stringify({senderName:gateway==='demo'?'DEMO MODE':senderName,submittedBy:user.id,method:gateway,demo:gateway==='demo'})]);
     await client.query('COMMIT');
     return res.status(201).json({payment:payment.rows[0],message:'Payment submitted. Your subscription will activate after the Super Admin verifies the transfer.'});
    }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
@@ -96,6 +96,7 @@ export default async function handler(req,res){
     if(payment.status!=='pending'){await client.query('ROLLBACK');return sendError(res,409,'This payment has already been reviewed.');}
     if(decision==='approve'){
      await client.query("UPDATE poultry_payments SET status='verified',verified_at=NOW() WHERE id=$1",[paymentId]);
+     await client.query("UPDATE poultry_subscriptions SET status='cancelled',updated_at=NOW() WHERE organisation_id=$1 AND status='active' AND id<>$2",[payment.organisation_id,payment.subscription_id]);
      await client.query(`UPDATE poultry_subscriptions SET status='active',starts_at=NOW(),current_period_ends_at=${addMonthSql},next_billing_at=${addMonthSql},updated_at=NOW() WHERE id=$1 AND status='pending'`,[payment.subscription_id]);
     }else{
      await client.query("UPDATE poultry_payments SET status='failed' WHERE id=$1",[paymentId]);
