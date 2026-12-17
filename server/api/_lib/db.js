@@ -105,6 +105,24 @@ export async function ensureSchema(){
     await p.query(`UPDATE poultry_inventory_plans SET is_active=FALSE WHERE lower(name)='m nas' AND monthly_price_ngn=10`);
   }
 
+  const featureMigration=await p.query(
+    `INSERT INTO poultry_schema_migrations(name)
+     VALUES('expand_poultry_plan_feature_lists_v1')
+     ON CONFLICT(name) DO NOTHING
+     RETURNING name`
+  );
+  if(featureMigration.rowCount){
+    await p.query(`UPDATE poultry_inventory_plans SET features=
+      '["Chicken batch registration (broilers, layers and other flock types)","Daily records: feed, mortality, weight and medication","Feed catalogue and supplier price tracking","Farm expenses and sales records","Profit, loss and flock performance analysis","M Nas Poultry AI Assistant","Farm profile and private account workspace","Offline record entry with cloud sync when online","Data backup and export","Up to 50 inventory items","1 warehouse","Basic stock records"]'::jsonb
+      WHERE code='starter-1000'`);
+    await p.query(`UPDATE poultry_inventory_plans SET features=
+      '["Everything in Starter","Up to 200 inventory items","Up to 3 warehouses","Receive, issue and adjust stock","Stock movement history and tracking","Expanded inventory management","Farm performance and inventory reports","Supplier and stock reference notes","M Nas Poultry AI Assistant","Offline record entry with cloud sync when online"]'::jsonb
+      WHERE code='growth-3000'`);
+    await p.query(`UPDATE poultry_inventory_plans SET features=
+      '["Everything in Growth","Up to 500 inventory items","Up to 10 warehouses","Advanced inventory reports","Multi-farm organisation workspace","Organisation member and role management","Cross-farm business oversight","Detailed flock, sales and expense analysis","Stock movement and inventory monitoring","M Nas Poultry AI Assistant","Offline record entry with cloud sync when online"]'::jsonb
+      WHERE code='business-5000'`);
+  }
+
   await p.query(`CREATE TABLE IF NOT EXISTS poultry_subscriptions(
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     organisation_id UUID NOT NULL REFERENCES poultry_organisations(id) ON DELETE CASCADE,
