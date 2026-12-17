@@ -11,6 +11,7 @@ export default async function handler(req,res){
    return res.status(200).json({organisations:r.rows,activeOrganisation:r.rows.find(x=>x.is_default)||r.rows[0]||null});
   }
   if(req.method==='POST'){
+   if(user.role!=='super_admin')return sendError(res,403,'Creating additional organisations is restricted to the M Nas Poultry Super Admin. Your account already has its own private farm workspace.');
    const name=String(req.body?.name||'').trim().slice(0,120),farmName=String(req.body?.farmName||'').trim().slice(0,120)||'Main Farm',location=String(req.body?.location||'').trim().slice(0,180);
    if(!name)return sendError(res,400,'Organisation name is required.');
    const client=await db().connect();
