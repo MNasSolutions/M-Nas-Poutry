@@ -16,16 +16,17 @@ export default async function handler(req,res){
    const setting=await pool.query("SELECT setting_value FROM poultry_site_settings WHERE setting_key='manualPaymentAccounts'");
    const accounts=setting.rows[0]?.setting_value||[];
    if(user.role==='super_admin'){
-    const [payments,plans]=await Promise.all([
+    const [payments,plans,subscriptions]=await Promise.all([
      pool.query(`SELECT pay.*,o.name AS organisation_name,u.email AS customer_email,p.name AS plan_name
       FROM poultry_payments pay JOIN poultry_organisations o ON o.id=pay.organisation_id
       LEFT JOIN poultry_users u ON u.id=o.created_by
       LEFT JOIN poultry_subscriptions s ON s.id=pay.subscription_id
       LEFT JOIN poultry_inventory_plans p ON p.id=s.plan_id
       ORDER BY pay.created_at DESC LIMIT 300`),
-     pool.query("SELECT id,code,name,monthly_price_ngn,discount_price_ngn,discount_label,max_items,max_warehouses,features FROM poultry_inventory_plans WHERE is_active=TRUE ORDER BY sort_order,monthly_price_ngn")
+     pool.query("SELECT id,code,name,monthly_price_ngn,discount_price_ngn,discount_label,max_items,max_warehouses,features FROM poultry_inventory_plans WHERE is_active=TRUE ORDER BY sort_order,monthly_price_ngn"),
+     pool.query(`SELECT s.id,s.status,s.monthly_price_ngn,s.starts_at,s.current_period_ends_at,s.created_at,o.id AS organisation_id,o.name AS organisation_name,u.email AS customer_email,p.name AS plan_name FROM poultry_subscriptions s JOIN poultry_organisations o ON o.id=s.organisation_id LEFT JOIN poultry_users u ON u.id=o.created_by LEFT JOIN poultry_inventory_plans p ON p.id=s.plan_id ORDER BY s.created_at DESC LIMIT 300`)
     ]);
-    return res.status(200).json({accounts,payments:payments.rows,plans:plans.rows});
+    return res.status(200).json({accounts,payments:payments.rows,plans:plans.rows,subscriptions:subscriptions.rows});
    }
    const orgId=textValue(req.query?.organisationId,80);
    const membership=await pool.query("SELECT role FROM poultry_organisation_members WHERE organisation_id=$1 AND user_id=$2",[orgId,user.id]);
@@ -77,6 +78,13 @@ export default async function handler(req,res){
   }
   if(req.method==='PATCH'){
    if(user.role!=='super_admin')return sendError(res,403,'Only the Super Admin can review subscription payments.');
+   if(req.body?.action==='subscription_status'){
+    const subscriptionId=textValue(req.body?.subscriptionId,80),status=textValue(req.body?.status,20);
+    if(!subscriptionId||!['active','suspended'].includes(status))return sendError(res,400,'Choose a subscription and set it to active or suspended.');
+    const changed=await pool.query(`UPDATE poultry_subscriptions SET status=$1,starts_at=CASE WHEN $1='active' THEN COALESCE(starts_at,NOW()) ELSE starts_at END,current_period_ends_at=CASE WHEN $1='active' AND (current_period_ends_at IS NULL OR current_period_ends_at<=NOW()) THEN NOW()+INTERVAL '1 month' ELSE current_period_ends_at END,next_billing_at=CASE WHEN $1='active' AND (next_billing_at IS NULL OR next_billing_at<=NOW()) THEN NOW()+INTERVAL '1 month' ELSE next_billing_at END,updated_at=NOW() WHERE id=$2 RETURNING id,status,current_period_ends_at`,[status,subscriptionId]);
+    if(!changed.rowCount)return sendError(res,404,'Subscription not found.');
+    return res.status(200).json({subscription:changed.rows[0]});
+   }
    const paymentId=textValue(req.body?.paymentId,80),decision=textValue(req.body?.decision,20);
    if(!paymentId||!['approve','reject'].includes(decision))return sendError(res,400,'Choose a payment and approve or reject it.');
    const client=await pool.connect();
