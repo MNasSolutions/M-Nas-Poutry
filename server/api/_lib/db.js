@@ -84,6 +84,27 @@ export async function ensureSchema(){
       ('growth-3000','Growth',3000,200,3,FALSE,FALSE,0,'["Everything in Starter","Expanded inventory","Up to 3 warehouses","Stock movement tracking","Farm performance reports"]'::jsonb,20),
       ('business-5000','Business',5000,500,10,FALSE,FALSE,0,'["Everything in Growth","Large inventory capacity","Up to 10 warehouses","Advanced inventory reports","Multi-farm organisation support"]'::jsonb,30)
     ON CONFLICT(code) DO NOTHING`);
+
+  // One-time correction of the old ₦10 placeholder plan. Publish the three
+  // requested live tiers at their official prices without overwriting later
+  // Super Admin price edits on subsequent application starts.
+  await p.query(`CREATE TABLE IF NOT EXISTS poultry_schema_migrations(
+    name TEXT PRIMARY KEY,
+    applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  )`);
+  const pricingMigration=await p.query(
+    `INSERT INTO poultry_schema_migrations(name)
+     VALUES('correct_poultry_live_plan_prices_v1')
+     ON CONFLICT(name) DO NOTHING
+     RETURNING name`
+  );
+  if(pricingMigration.rowCount){
+    await p.query(`UPDATE poultry_inventory_plans SET monthly_price_ngn=1000,is_active=TRUE WHERE code='starter-1000'`);
+    await p.query(`UPDATE poultry_inventory_plans SET monthly_price_ngn=3000,is_active=TRUE WHERE code='growth-3000'`);
+    await p.query(`UPDATE poultry_inventory_plans SET monthly_price_ngn=5000,is_active=TRUE WHERE code='business-5000'`);
+    await p.query(`UPDATE poultry_inventory_plans SET is_active=FALSE WHERE lower(name)='m nas' AND monthly_price_ngn=10`);
+  }
+
   await p.query(`CREATE TABLE IF NOT EXISTS poultry_subscriptions(
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     organisation_id UUID NOT NULL REFERENCES poultry_organisations(id) ON DELETE CASCADE,
