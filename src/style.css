@@ -1077,3 +1077,22 @@ body.dark-mode .panel input,body.dark-mode .panel select,body.dark-mode .panel t
 body.dark-mode .notification-button,body.dark-mode .notification-popover,body.dark-mode .ai-chat-card,body.dark-mode .ai-chat-head,body.dark-mode .ai-message.assistant,body.dark-mode .ai-suggestions button{background:#1d261e;border-color:#3b493a;color:#edf3ea}
 body.dark-mode .ai-messages{background:#161e17}
 body.dark-mode .ai-composer textarea{background:#202820;border-color:#53634f;color:#f0f4ed}
+
+
+/* Subscription plan cards: readable in the app's dark theme */
+.dark .plan-card{background:#1d261e!important;border-color:#3b493a!important;color:#edf3ea}
+.dark .plan-card h3,.dark .plan-card li,.dark .plan-price{color:#edf3ea}
+.dark .plan-card .plan-price small,.dark .plan-card .plan-capacity{color:#b7c3b4}
+.dark .plan-card .plan-tier{color:#ffb66d}
+.dark .plan-card.plan-current{border-color:var(--accent,#e98b2c)!important;background:linear-gradient(145deg,#242d22,#1b241d)!important;box-shadow:0 8px 24px rgba(0,0,0,.24)}
+.dark .plan-card .plan-current-pill{background:#294832;color:#a9edbb}
+.dark .plan-card ul{border-top:1px solid #354334;padding-top:10px}
+.dark .plan-card li{line-height:1.55}
+.dark .plan-card li::marker{color:#8ed5a0}
+.dark .plan-card button.secondary{background:#303c30;color:#f0f5ed;border-color:#52634f}
+.dark .plan-card button.secondary:hover{background:#3a4939}
+.dark .plan-dashboard-tile,.dark .plan-feature-grid>div{background:#1d261e;border-color:#3b493a;color:#edf3ea}
+.dark .plan-dashboard-tile b,.dark .plan-dashboard-tile small,.dark .plan-feature-grid p{color:#b7c3b4}
+.dark .subscription-overview-details p{color:#b7c3b4}
+.dark .subscription-status.is-active{background:#294832;color:#a9edbb}
+.dark .subscription-status.is-pending{background:#49371f;color:#ffd18b}
