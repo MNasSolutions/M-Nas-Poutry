@@ -1,0 +1,104 @@
+import {db,ensureSchema} from './_lib/db.js';
+import {getSession,sendError} from './_lib/session.js';
+
+const textValue=(v,max=180)=>String(v??'').trim().slice(0,max);
+const money=v=>Number.isFinite(Number(v))&&Number(v)>=0;
+const addMonthSql="NOW() + INTERVAL '1 month'";
+
+export default async function handler(req,res){
+ try{
+  await ensureSchema();
+  const user=await getSession(req);
+  if(!user)return sendError(res,401,'Please sign in.');
+  const pool=db();
+  if(req.method==='GET'){
+   const setting=await pool.query("SELECT setting_value FROM poultry_site_settings WHERE setting_key='manualPaymentAccounts'");
+   const accounts=setting.rows[0]?.setting_value||[];
+   if(user.role==='super_admin'){
+    const [payments,plans]=await Promise.all([
+     pool.query(`SELECT pay.*,o.name AS organisation_name,u.email AS customer_email,p.name AS plan_name
+      FROM poultry_payments pay JOIN poultry_organisations o ON o.id=pay.organisation_id
+      LEFT JOIN poultry_users u ON u.id=o.created_by
+      LEFT JOIN poultry_subscriptions s ON s.id=pay.subscription_id
+      LEFT JOIN poultry_inventory_plans p ON p.id=s.plan_id
+      ORDER BY pay.created_at DESC LIMIT 300`),
+     pool.query("SELECT id,code,name,monthly_price_ngn,discount_price_ngn,discount_label,max_items,max_warehouses,features FROM poultry_inventory_plans WHERE is_active=TRUE ORDER BY sort_order,monthly_price_ngn")
+    ]);
+    return res.status(200).json({accounts,payments:payments.rows,plans:plans.rows});
+   }
+   const orgId=textValue(req.query?.organisationId,80);
+   const membership=await pool.query("SELECT role FROM poultry_organisation_members WHERE organisation_id=$1 AND user_id=$2",[orgId,user.id]);
+   if(!membership.rowCount)return sendError(res,403,'You are not a member of this organisation.');
+   const [plans,subscription,payments]=await Promise.all([
+    pool.query("SELECT id,code,name,monthly_price_ngn,discount_price_ngn,discount_label,max_items,max_warehouses,features FROM poultry_inventory_plans WHERE is_active=TRUE ORDER BY sort_order,monthly_price_ngn"),
+    pool.query(`SELECT s.*,p.name AS plan_name,p.code AS plan_code FROM poultry_subscriptions s JOIN poultry_inventory_plans p ON p.id=s.plan_id WHERE s.organisation_id=$1 ORDER BY s.created_at DESC LIMIT 1`,[orgId]),
+    pool.query("SELECT id,subscription_id,gateway,payment_reference,amount_ngn,status,created_at,verified_at FROM poultry_payments WHERE organisation_id=$1 ORDER BY created_at DESC LIMIT 30",[orgId])
+   ]);
+   return res.status(200).json({accounts,plans:plans.rows,subscription:subscription.rows[0]||null,payments:payments.rows,role:membership.rows[0].role});
+  }
+  if(req.method==='PUT'){
+   if(user.role!=='super_admin')return sendError(res,403,'Only the Super Admin can change payment account details.');
+   const incoming=Array.isArray(req.body?.accounts)?req.body.accounts:[];
+   const accounts=incoming.map(a=>({method:textValue(a.method,30),accountName:textValue(a.accountName,100),accountNumber:textValue(a.accountNumber,30)}))
+    .filter(a=>['OPay','Moniepoint'].includes(a.method));
+   if(accounts.some(a=>a.accountName.length<2||a.accountNumber.replace(/\D/g,'').length<10))return sendError(res,400,'Enter a valid account name and account number for each payment method.');
+   await pool.query("INSERT INTO poultry_site_settings(setting_key,setting_value) VALUES('manualPaymentAccounts',$1::jsonb) ON CONFLICT(setting_key) DO UPDATE SET setting_value=EXCLUDED.setting_value,updated_at=NOW()",[JSON.stringify(accounts)]);
+   return res.status(200).json({ok:true,accounts});
+  }
+  if(req.method==='POST'){
+   const orgId=textValue(req.body?.organisationId,80),planId=textValue(req.body?.planId,80);
+   const gateway=textValue(req.body?.gateway,30),reference=textValue(req.body?.paymentReference,120);
+   const senderName=textValue(req.body?.senderName,100);
+   if(!['opay','moniepoint'].includes(gateway))return sendError(res,400,'Choose OPay or Moniepoint.');
+   if(reference.length<5||senderName.length<2)return sendError(res,400,'Enter the transfer sender name and transaction reference.');
+   const membership=await pool.query("SELECT role FROM poultry_organisation_members WHERE organisation_id=$1 AND user_id=$2",[orgId,user.id]);
+   if(!membership.rowCount||!['owner','admin'].includes(membership.rows[0].role))return sendError(res,403,'Only organisation owners or administrators can submit subscription payments.');
+   const plan=await pool.query("SELECT * FROM poultry_inventory_plans WHERE id=$1 AND is_active=TRUE",[planId]);
+   if(!plan.rowCount)return sendError(res,404,'This subscription plan is no longer available.');
+   const p=plan.rows[0],amount=Number(p.discount_price_ngn??p.monthly_price_ngn);
+   if(!money(amount))return sendError(res,400,'The selected plan has an invalid price.');
+   const setting=await pool.query("SELECT setting_value FROM poultry_site_settings WHERE setting_key='manualPaymentAccounts'");
+   const accounts=setting.rows[0]?.setting_value||[];
+   if(!accounts.some(a=>String(a.method).toLowerCase()===gateway))return sendError(res,409,'This payment method is not configured yet. Please contact the platform administrator.');
+   const existing=await pool.query("SELECT id FROM poultry_subscriptions WHERE organisation_id=$1 AND status IN ('pending','active','past_due') ORDER BY created_at DESC LIMIT 1",[orgId]);
+   if(existing.rowCount)return sendError(res,409,'Your organisation already has a pending or active subscription. Check its status before submitting another payment.');
+   const client=await pool.connect();
+   try{
+    await client.query('BEGIN');
+    const sub=await client.query(`INSERT INTO poultry_subscriptions(organisation_id,plan_id,status,billing_interval,monthly_price_ngn)
+      VALUES($1,$2,'pending','monthly',$3) RETURNING id`,[orgId,planId,amount]);
+    const payment=await client.query(`INSERT INTO poultry_payments(organisation_id,subscription_id,gateway,payment_reference,amount_ngn,status,gateway_response)
+      VALUES($1,$2,$3,$4,$5,'pending',$6::jsonb) RETURNING id,payment_reference,amount_ngn,status,created_at`,
+      [orgId,sub.rows[0].id,'manual_'+gateway,reference,amount,JSON.stringify({senderName,submittedBy:user.id,method:gateway})]);
+    await client.query('COMMIT');
+    return res.status(201).json({payment:payment.rows[0],message:'Payment submitted. Your subscription will activate after the Super Admin verifies the transfer.'});
+   }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
+  }
+  if(req.method==='PATCH'){
+   if(user.role!=='super_admin')return sendError(res,403,'Only the Super Admin can review subscription payments.');
+   const paymentId=textValue(req.body?.paymentId,80),decision=textValue(req.body?.decision,20);
+   if(!paymentId||!['approve','reject'].includes(decision))return sendError(res,400,'Choose a payment and approve or reject it.');
+   const client=await pool.connect();
+   try{
+    await client.query('BEGIN');
+    const found=await client.query("SELECT * FROM poultry_payments WHERE id=$1 FOR UPDATE",[paymentId]);
+    if(!found.rowCount){await client.query('ROLLBACK');return sendError(res,404,'Payment not found.');}
+    const payment=found.rows[0];
+    if(payment.status!=='pending'){await client.query('ROLLBACK');return sendError(res,409,'This payment has already been reviewed.');}
+    if(decision==='approve'){
+     await client.query("UPDATE poultry_payments SET status='verified',verified_at=NOW() WHERE id=$1",[paymentId]);
+     await client.query(`UPDATE poultry_subscriptions SET status='active',starts_at=NOW(),current_period_ends_at=${addMonthSql},next_billing_at=${addMonthSql},updated_at=NOW() WHERE id=$1 AND status='pending'`,[payment.subscription_id]);
+    }else{
+     await client.query("UPDATE poultry_payments SET status='failed' WHERE id=$1",[paymentId]);
+     await client.query("UPDATE poultry_subscriptions SET status='cancelled',updated_at=NOW() WHERE id=$1 AND status='pending'",[payment.subscription_id]);
+    }
+    await client.query('COMMIT');
+    return res.status(200).json({ok:true,status:decision==='approve'?'verified':'failed'});
+   }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
+  }
+  return res.status(405).json({error:'Method not allowed'});
+ }catch(e){
+  console.error('manual subscription payments error',e);
+  return sendError(res,e.code==='23505'?409:500,e.code==='23505'?'That transfer reference has already been submitted.':'Could not process subscription payment.');
+ }
+}
