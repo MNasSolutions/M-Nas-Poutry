@@ -23,6 +23,9 @@ export default async function handler(req,res){
   if(action==='warehouse'&&req.method==='POST'){
    const name=String(req.body?.name||'').trim().slice(0,120),location=String(req.body?.location||'').trim().slice(0,180),farmId=req.body?.farmId||null;
    if(!name)return sendError(res,400,'Warehouse name is required.');
+   const activePlan=await db().query(`SELECT p.name,p.max_items,p.max_warehouses FROM poultry_subscriptions s JOIN poultry_inventory_plans p ON p.id=s.plan_id WHERE s.organisation_id=$1 AND s.status='active' AND s.current_period_ends_at>NOW() ORDER BY s.created_at DESC LIMIT 1`,[orgId]);
+   if(!activePlan.rowCount)return sendError(res,402,'An active monthly inventory subscription is required before adding warehouses. Open the Subscription tab to choose a plan and submit payment.');
+   if(activePlan.rows[0].max_warehouses!==null){const count=await db().query('SELECT COUNT(*)::int AS total FROM poultry_warehouses WHERE organisation_id=$1',[orgId]);if(Number(count.rows[0].total)>=Number(activePlan.rows[0].max_warehouses))return sendError(res,409,'Your '+activePlan.rows[0].name+' plan allows '+activePlan.rows[0].max_warehouses+' warehouse(s). Upgrade your subscription to add another warehouse.');}
    if(farmId){const f=await db().query('SELECT id FROM poultry_farms WHERE id=$1 AND organisation_id=$2',[farmId,orgId]);if(!f.rowCount)return sendError(res,400,'Choose a farm belonging to this organisation.');}
    const r=await db().query('INSERT INTO poultry_warehouses(organisation_id,farm_id,name,location,created_by) VALUES($1,$2,$3,$4,$5) RETURNING *',[orgId,farmId,name,location,user.id]);
    return res.status(201).json({warehouse:r.rows[0]});
@@ -30,6 +33,9 @@ export default async function handler(req,res){
   if(action==='item'&&req.method==='POST'){
    const warehouseId=String(req.body?.warehouseId||''),name=String(req.body?.name||'').trim().slice(0,120),category=String(req.body?.category||'Other').slice(0,60),unit=String(req.body?.unit||'pcs').slice(0,20),reorder=Number(req.body?.reorderLevel||0),cost=Number(req.body?.unitCost||0),supplier=String(req.body?.supplier||'').slice(0,120),expiryRaw=String(req.body?.expiryDate||''),expiry=expiryRaw||null;
    if(!warehouseId||!name||!Number.isFinite(reorder)||reorder<0||!Number.isFinite(cost)||cost<0||(expiry&&!/^\d{4}-\d{2}-\d{2}$/.test(expiry)))return sendError(res,400,'Enter a valid item, warehouse, reorder level, unit cost and expiry date.');
+   const activePlan=await db().query(`SELECT p.name,p.max_items FROM poultry_subscriptions s JOIN poultry_inventory_plans p ON p.id=s.plan_id WHERE s.organisation_id=$1 AND s.status='active' AND s.current_period_ends_at>NOW() ORDER BY s.created_at DESC LIMIT 1`,[orgId]);
+   if(!activePlan.rowCount)return sendError(res,402,'An active monthly inventory subscription is required before adding inventory items. Open the Subscription tab to choose a plan and submit payment.');
+   if(activePlan.rows[0].max_items!==null){const count=await db().query('SELECT COUNT(*)::int AS total FROM poultry_inventory_items WHERE organisation_id=$1',[orgId]);if(Number(count.rows[0].total)>=Number(activePlan.rows[0].max_items))return sendError(res,409,'Your '+activePlan.rows[0].name+' plan allows '+activePlan.rows[0].max_items+' inventory item(s). Upgrade your subscription to add another item.');}
    const wh=await db().query('SELECT id FROM poultry_warehouses WHERE id=$1 AND organisation_id=$2',[warehouseId,orgId]);if(!wh.rowCount)return sendError(res,404,'Warehouse not found.');
    const r=await db().query('INSERT INTO poultry_inventory_items(organisation_id,warehouse_id,name,category,unit,reorder_level,unit_cost_ngn,supplier,expiry_date) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *',[orgId,warehouseId,name,category,unit,reorder,cost,supplier,expiry]);
    return res.status(201).json({item:r.rows[0]});
