@@ -77,6 +77,13 @@ export async function ensureSchema(){
     ADD COLUMN IF NOT EXISTS trial_days INTEGER NOT NULL DEFAULT 0,
     ADD COLUMN IF NOT EXISTS features JSONB NOT NULL DEFAULT '[]'::jsonb,
     ADD COLUMN IF NOT EXISTS sort_order INTEGER NOT NULL DEFAULT 0`);
+  // Seed editable demo tiers once. Keep them inactive until the Super Admin explicitly publishes them.
+  await p.query(`INSERT INTO poultry_inventory_plans(code,name,monthly_price_ngn,max_items,max_warehouses,is_custom,is_active,trial_days,features,sort_order)
+    VALUES
+      ('starter-1000','Starter',1000,50,1,FALSE,FALSE,0,'["Chicken records","Basic inventory","1 warehouse","Farm expense and sales tracking"]'::jsonb,10),
+      ('growth-3000','Growth',3000,200,3,FALSE,FALSE,0,'["Everything in Starter","Expanded inventory","Up to 3 warehouses","Stock movement tracking","Farm performance reports"]'::jsonb,20),
+      ('business-5000','Business',5000,500,10,FALSE,FALSE,0,'["Everything in Growth","Large inventory capacity","Up to 10 warehouses","Advanced inventory reports","Multi-farm organisation support"]'::jsonb,30)
+    ON CONFLICT(code) DO NOTHING`);
   await p.query(`CREATE TABLE IF NOT EXISTS poultry_subscriptions(
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     organisation_id UUID NOT NULL REFERENCES poultry_organisations(id) ON DELETE CASCADE,
