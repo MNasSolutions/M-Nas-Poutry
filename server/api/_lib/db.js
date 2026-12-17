@@ -89,7 +89,7 @@ export async function ensureSchema(){
     organisation_id UUID NOT NULL REFERENCES poultry_organisations(id) ON DELETE CASCADE,
     plan_id UUID NOT NULL REFERENCES poultry_inventory_plans(id) ON DELETE RESTRICT,
     status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','active','past_due','expired','cancelled','suspended')),
-    billing_interval TEXT NOT NULL DEFAULT 'monthly' CHECK(billing_interval='monthly'),
+    billing_interval TEXT NOT NULL DEFAULT 'monthly',
     monthly_price_ngn NUMERIC(12,2) NOT NULL CHECK(monthly_price_ngn>=0),
     starts_at TIMESTAMPTZ,
     current_period_ends_at TIMESTAMPTZ,
@@ -97,6 +97,9 @@ export async function ensureSchema(){
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   )`);
+  // Support weekly, monthly and yearly billing for existing and new subscriptions.
+  await p.query(`ALTER TABLE poultry_subscriptions DROP CONSTRAINT IF EXISTS poultry_subscriptions_billing_interval_check`);
+  await p.query(`ALTER TABLE poultry_subscriptions ADD CONSTRAINT poultry_subscriptions_billing_interval_check CHECK(billing_interval IN ('weekly','monthly','yearly'))`);
   await p.query(`CREATE INDEX IF NOT EXISTS poultry_subscriptions_org_status_idx
     ON poultry_subscriptions(organisation_id,status)`);
 
