@@ -1,5 +1,5 @@
-import {db,ensureSchema} from './_lib/db.js';
-import {getSession,sendError} from './_lib/session.js';
+import {db,ensureSchema} from '../_lib/db.js';
+import {getSession,sendError} from '../_lib/session.js';
 
 const textValue=(v,max=180)=>String(v??'').trim().slice(0,max);
 const money=v=>Number.isFinite(Number(v))&&Number(v)>=0;
