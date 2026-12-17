@@ -17,7 +17,7 @@ export default async function handler(req,res){
    const accounts=setting.rows[0]?.setting_value||[];
    if(user.role==='super_admin'){
     const [payments,plans,subscriptions]=await Promise.all([
-     pool.query(`SELECT pay.*,o.name AS organisation_name,u.email AS customer_email,p.name AS plan_name
+     pool.query(`SELECT pay.*,s.billing_interval,o.name AS organisation_name,u.email AS customer_email,p.name AS plan_name
       FROM poultry_payments pay JOIN poultry_organisations o ON o.id=pay.organisation_id
       LEFT JOIN poultry_users u ON u.id=o.created_by
       LEFT JOIN poultry_subscriptions s ON s.id=pay.subscription_id
