@@ -16,6 +16,7 @@ import siteSettings from '../server/api/site-settings.js';
 import users from '../server/api/users.js';
 import plans from '../server/api/enterprise/plans.js';
 import payments from '../server/api/enterprise/payments.js';
+import aiChat from '../server/api/ai/chat.js';
 
 const routes = {
   'auth/login': authLogin,
@@ -34,6 +35,7 @@ const routes = {
   'enterprise/organisation': organisation,
   'enterprise/plans': plans,
   'enterprise/payments': payments,
+  'ai/chat': aiChat,
   'site-settings': siteSettings,
   users
 };
