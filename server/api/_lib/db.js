@@ -18,6 +18,8 @@ export async function ensureSchema(){
   await p.query("DO $mnas$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='poultry_users_role_check' AND pg_get_constraintdef(oid) LIKE '%super_admin%') THEN ALTER TABLE poultry_users DROP CONSTRAINT IF EXISTS poultry_users_role_check; ALTER TABLE poultry_users ADD CONSTRAINT poultry_users_role_check CHECK (role IN ('super_admin','admin','user')); END IF; END $mnas$;");
   await p.query(`CREATE TABLE IF NOT EXISTS poultry_user_data(user_id UUID PRIMARY KEY REFERENCES poultry_users(id) ON DELETE CASCADE,data JSONB NOT NULL DEFAULT '{}'::jsonb,updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
   await p.query(`CREATE TABLE IF NOT EXISTS poultry_site_settings(setting_key TEXT PRIMARY KEY,setting_value JSONB NOT NULL,updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
+  // Seed the owner's supplied Moniepoint receiving account once; later Super Admin edits are preserved.
+  await p.query(`INSERT INTO poultry_site_settings(setting_key,setting_value) VALUES('manualPaymentAccounts','[{"method":"Moniepoint","accountName":"MUHAMMAD SAAD AHMAD","accountNumber":"7069036157"}]'::jsonb) ON CONFLICT(setting_key) DO NOTHING`);
 
   // Additive enterprise foundation. Existing user records are intentionally not migrated or modified here.
   await p.query(`CREATE TABLE IF NOT EXISTS poultry_organisations(
