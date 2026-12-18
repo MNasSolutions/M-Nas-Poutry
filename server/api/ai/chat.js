@@ -44,7 +44,7 @@ export default async function handler(req,res){
   }
   const reply=payload?.choices?.[0]?.message?.content;
   if(typeof reply!=='string'||!reply.trim())return sendError(res,502,'AI Assistant returned an empty response. Please try again.');
-  return res.status(200).json({reply:reply.trim(),model:payload.model||process.env.AI_CHAT_MODEL||'openai/gpt-6.1-terra'});
+  return res.status(200).json({reply:reply.trim(),model:payload.model||process.env.AI_CHAT_MODEL||'openai/gpt-4.1-mini'});
  }catch(error){
   console.error('M Nas Poultry AI chat failed',error);
   return sendError(res,500,error?.name==='TimeoutError'?'AI Assistant took too long to respond. Please try again.':'AI Assistant is temporarily unavailable.');
