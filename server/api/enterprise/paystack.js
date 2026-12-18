@@ -25,9 +25,20 @@ async function activateVerifiedPayment(pool,reference,verified){
   }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
 }
 
-async function verifyWithPaystack(reference){
-  const secret=process.env.PAYSTACK_SECRET_KEY;
-  if(!secret)throw new Error('PAYSTACK_SECRET_KEY is not configured.');
+function secretForMode(mode){
+  const key=mode==='live'?'PAYSTACK_LIVE_SECRET_KEY':'PAYSTACK_TEST_SECRET_KEY';
+  const legacy=process.env.PAYSTACK_SECRET_KEY||'';
+  const secret=process.env[key]||(legacy.startsWith(mode==='live'?'sk_live_':'sk_test_')?legacy:'');
+  if(!secret)throw new Error(key+' is not configured in Vercel.');
+  if(!secret.startsWith(mode==='live'?'sk_live_':'sk_test_'))throw new Error('The configured '+mode+' Paystack secret key has the wrong key prefix.');
+  return secret;
+}
+async function currentMode(pool){
+  const result=await pool.query("SELECT setting_value FROM poultry_site_settings WHERE setting_key='paystackMode'");
+  return result.rows[0]?.setting_value==='live'?'live':'test';
+}
+async function verifyWithPaystack(reference,mode='test'){
+  const secret=secretForMode(mode);
   const response=await fetch('https://api.paystack.co/transaction/verify/'+encodeURIComponent(reference),{headers:{Authorization:'Bearer '+secret}});
   const result=await response.json();
   if(!response.ok||!result.status||!result.data)throw new Error(result.message||'Paystack could not verify this transaction.');
@@ -47,11 +58,16 @@ function validWebhook(req){
     const expected=crypto.createHmac('sha512',signingSecret).update(String(timestamp)+'.').update(raw).digest();
     return signatures.some(sig=>/^[a-f0-9]{128}$/i.test(sig)&&crypto.timingSafeEqual(expected,Buffer.from(sig,'hex')));
   }
-  const secret=process.env.PAYSTACK_SECRET_KEY;
   const signature=String(req.headers['x-paystack-signature']||'');
-  if(!secret||!/^[a-f0-9]{128}$/i.test(signature))return false;
-  const expected=crypto.createHmac('sha512',secret).update(raw).digest();
-  return crypto.timingSafeEqual(expected,Buffer.from(signature,'hex'));
+  if(!/^[a-f0-9]{128}$/i.test(signature))return null;
+  for(const mode of ['test','live']){
+    try{
+      const secret=secretForMode(mode);
+      const expected=crypto.createHmac('sha512',secret).update(raw).digest();
+      if(crypto.timingSafeEqual(expected,Buffer.from(signature,'hex')))return mode;
+    }catch{}
+  }
+  return null;
 }
 
 export default async function handler(req,res){
@@ -59,13 +75,34 @@ export default async function handler(req,res){
     await ensureSchema();
     const pool=db();
     if(req.method==='POST'&&req.query?.action==='webhook'){
-      if(!validWebhook(req))return json(res,401,{error:'Invalid Paystack webhook signature.'});
-      const event=Buffer.isBuffer(req.rawBody)?JSON.parse(req.rawBody.toString('utf8')):req.body;
+      const webhookMode=validWebhook(req);
+      if(!webhookMode)return json(res,401,{error:'Invalid Paystack webhook signature.'});
+      const raw=req.rawBody??req.bodyRaw??(Buffer.isBuffer(req.body)?req.body:null);
+      const event=Buffer.isBuffer(raw)?JSON.parse(raw.toString('utf8')):typeof raw==='string'?JSON.parse(raw):req.body;
       if(event?.event==='charge.success'&&event?.data?.reference){
-        const data=await verifyWithPaystack(event.data.reference);
+        const data=await verifyWithPaystack(event.data.reference,webhookMode);
         await activateVerifiedPayment(pool,event.data.reference,data);
       }
       return json(res,200,{received:true});
+    }
+    if(req.method==='GET'&&!req.query?.reference){
+      const user=await getSession(req);
+      if(!user)return sendError(res,401,'Please sign in.');
+      if(user.role!=='super_admin')return sendError(res,403,'Only the Super Admin can view payment mode settings.');
+      const mode=await currentMode(pool);
+      const testConfigured=!!(process.env.PAYSTACK_TEST_SECRET_KEY||((process.env.PAYSTACK_SECRET_KEY||'').startsWith('sk_test_')));
+      const liveConfigured=!!(process.env.PAYSTACK_LIVE_SECRET_KEY||((process.env.PAYSTACK_SECRET_KEY||'').startsWith('sk_live_')));
+      return json(res,200,{mode,testConfigured,liveConfigured});
+    }
+    if(req.method==='PATCH'){
+      const user=await getSession(req);
+      if(!user)return sendError(res,401,'Please sign in.');
+      if(user.role!=='super_admin')return sendError(res,403,'Only the Super Admin can change payment mode.');
+      const mode=text(req.body?.mode);
+      if(!['test','live'].includes(mode))return sendError(res,400,'Choose Test Mode or Live Mode.');
+      try{secretForMode(mode);}catch(error){return sendError(res,409,error.message);}
+      await pool.query("INSERT INTO poultry_site_settings(setting_key,setting_value) VALUES('paystackMode',$1::jsonb) ON CONFLICT(setting_key) DO UPDATE SET setting_value=EXCLUDED.setting_value,updated_at=NOW()",[JSON.stringify(mode)]);
+      return json(res,200,{ok:true,mode});
     }
     if(req.method==='POST'){
       const user=await getSession(req);
@@ -84,6 +121,8 @@ export default async function handler(req,res){
       const base=Number(plan.rows[0].discount_price_ngn??plan.rows[0].monthly_price_ngn);
       const amount=interval==='weekly'?Math.ceil(base/4):interval==='yearly'?base*12:base;
       if(!Number.isFinite(amount)||amount<=0)return sendError(res,400,'The selected plan has an invalid price.');
+      const mode=await currentMode(pool);
+      const secret=secretForMode(mode);
       const email=text(user.email).toLowerCase();
       const reference='MNP-'+crypto.randomUUID().replace(/-/g,'').toUpperCase();
       const client=await pool.connect();
@@ -92,13 +131,12 @@ export default async function handler(req,res){
         await client.query('BEGIN');
         const sub=await client.query("INSERT INTO poultry_subscriptions(organisation_id,plan_id,status,billing_interval,monthly_price_ngn) VALUES($1,$2,'pending',$3,$4) RETURNING id",[orgId,planId,interval,amount]);
         subscriptionId=sub.rows[0].id;
-        const payment=await client.query("INSERT INTO poultry_payments(organisation_id,subscription_id,gateway,payment_reference,amount_ngn,status,gateway_response) VALUES($1,$2,'paystack',$3,$4,'pending',$5::jsonb) RETURNING id",[orgId,subscriptionId,reference,amount,JSON.stringify({provider:'paystack',mode:process.env.PAYSTACK_SECRET_KEY?.startsWith('sk_test_')?'test':'live'})]);
+        const payment=await client.query("INSERT INTO poultry_payments(organisation_id,subscription_id,gateway,payment_reference,amount_ngn,status,gateway_response) VALUES($1,$2,'paystack',$3,$4,'pending',$5::jsonb) RETURNING id",[orgId,subscriptionId,reference,amount,JSON.stringify({provider:'paystack',mode})]);
         paymentId=payment.rows[0].id;
         await client.query('COMMIT');
       }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
       try{
-        const secret=process.env.PAYSTACK_SECRET_KEY;
-        if(!secret)throw new Error('PAYSTACK_SECRET_KEY is not configured in Vercel.');
+        
         const callback='https://mnaspoultry.vercel.app/api/enterprise/paystack';
         const response=await fetch('https://api.paystack.co/transaction/initialize',{method:'POST',headers:{Authorization:'Bearer '+secret,'Content-Type':'application/json'},body:JSON.stringify({email,amount:String(Math.round(amount*100)),currency:'NGN',reference,callback_url:callback,channels:['card','bank','bank_transfer','ussd'],metadata:{organisationId:orgId,subscriptionId,paymentId,planName:plan.rows[0].name,billingInterval:interval,custom_fields:[{display_name:'M Nas Poultry Subscription',variable_name:'subscription',value:plan.rows[0].name+' '+interval}]}})});
         const initialized=await response.json();
@@ -118,7 +156,8 @@ export default async function handler(req,res){
       if(!user)return res.redirect(302,'/?payment=signin');
       const owned=await pool.query("SELECT pay.id,pay.organisation_id FROM poultry_payments pay JOIN poultry_organisation_members m ON m.organisation_id=pay.organisation_id WHERE pay.payment_reference=$1 AND pay.gateway='paystack' AND m.user_id=$2",[reference,user.id]);
       if(!owned.rowCount)return res.redirect(302,'/?payment=not-found');
-      const verified=await verifyWithPaystack(reference);
+      const paymentMode=await pool.query("SELECT gateway_response->>'mode' AS mode FROM poultry_payments WHERE payment_reference=$1",[reference]);
+      const verified=await verifyWithPaystack(reference,paymentMode.rows[0]?.mode==='live'?'live':'test');
       const outcome=await activateVerifiedPayment(pool,reference,verified);
       return res.redirect(302,'/?payment='+(outcome.activated||outcome.alreadyProcessed?'success':outcome.amountMismatch?'amount-mismatch':'pending'));
     }
