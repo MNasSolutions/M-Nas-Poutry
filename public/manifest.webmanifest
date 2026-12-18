@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "M Nas Poultry",
-  "short_name": "M Nas Poultry",
-  "description": "M Nas Poultry farm management app",
+  "name": "M Nas AgriSphere",
+  "short_name": "M Nas AgriSphere",
+  "description": "M Nas AgriSphere farm management app",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
@@ -15,7 +15,7 @@
   ],
   "icons": [
     {
-      "src": "/mnas-poultry-logo.webp",
+      "src": "/mnas-agrisphere-logo.webp",
       "sizes": "192x192",
       "type": "image/webp",
       "purpose": "any"
