@@ -69,6 +69,21 @@ export default async function handler(req, res) {
     console.warn('Unmatched API route:', { key, url: req.url, queryPath: req.query?.path });
     return res.status(404).json({ error: 'API route not found.', route: key || null });
   }
+  if (key === 'enterprise/paystack' && req.method === 'POST' && req.query?.action === 'webhook' && !req.rawBody) {
+    try {
+      const chunks = [];
+      await new Promise((resolve, reject) => {
+        req.on('data', chunk => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)));
+        req.on('end', resolve);
+        req.on('error', reject);
+      });
+      req.rawBody = Buffer.concat(chunks);
+    } catch (error) {
+      console.error('Could not read raw Paystack webhook body:', error);
+      return res.status(400).json({ error: 'Could not read Paystack webhook payload.' });
+    }
+  }
+
   try {
     return await target(req, res);
   } catch (error) {
