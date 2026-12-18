@@ -48,18 +48,8 @@ async function verifyWithPaystack(reference,mode='test'){
 function validWebhook(req){
   const raw=req.rawBody??req.bodyRaw??(Buffer.isBuffer(req.body)?req.body:null);
   if(!raw)return false;
-  const signingSecret=process.env.PAYSTACK_WEBHOOK_SECRET;
-  if(signingSecret){
-    const header=String(req.headers['paystack-signature']||'');
-    const parts=Object.fromEntries(header.split(',').map(part=>part.trim().split('=')));
-    const timestamp=Number(parts.t);
-    const signatures=header.split(',').filter(x=>x.trim().startsWith('v1=')).map(x=>x.trim().slice(3).split(':').pop());
-    if(!timestamp||Math.abs(Date.now()/1000-timestamp)>300||!signatures.length)return false;
-    const expected=crypto.createHmac('sha512',signingSecret).update(String(timestamp)+'.').update(raw).digest();
-    return signatures.some(sig=>/^[a-f0-9]{128}$/i.test(sig)&&crypto.timingSafeEqual(expected,Buffer.from(sig,'hex')));
-  }
   const signature=String(req.headers['x-paystack-signature']||'');
-  if(!/^[a-f0-9]{128}$/i.test(signature))return null;
+  if(!/^[a-f0-9]{128}$/i.test(signature))return false;
   for(const mode of ['test','live']){
     try{
       const secret=secretForMode(mode);
@@ -67,7 +57,7 @@ function validWebhook(req){
       if(crypto.timingSafeEqual(expected,Buffer.from(signature,'hex')))return mode;
     }catch{}
   }
-  return null;
+  return false;
 }
 
 export default async function handler(req,res){
