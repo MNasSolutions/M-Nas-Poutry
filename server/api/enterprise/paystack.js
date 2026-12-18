@@ -18,6 +18,13 @@ async function activateVerifiedPayment(pool,reference,verified,expectedMode){
     if(payment.status!=='pending'||payment.gateway_response?.mode!==expectedMode){await client.query('ROLLBACK');return {ignored:true};}
     const expected=Math.round(Number(payment.amount_ngn)*100);
     if(Number(verified.amount)!==expected){await client.query("UPDATE poultry_payments SET status='failed',gateway_response=COALESCE(gateway_response,'{}'::jsonb)||$2::jsonb WHERE id=$1",[payment.id,JSON.stringify({verificationError:'Amount mismatch',receivedAmount:verified.amount})]);await client.query('COMMIT');return {amountMismatch:true};}
+    const autoSetting=await client.query("SELECT setting_value FROM poultry_site_settings WHERE setting_key='autoApproveSubscriptions'");
+    const autoApprove=autoSetting.rows[0]?.setting_value!==false;
+    if(!autoApprove){
+      await client.query("UPDATE poultry_payments SET status='verified',verified_at=NOW(),gateway_response=COALESCE(gateway_response,'{}'::jsonb)||$2::jsonb WHERE id=$1",[payment.id,JSON.stringify({verifiedChannel:verified.channel,verifiedAt:verified.paid_at,providerStatus:verified.status,verifiedMode:expectedMode,awaitingAdminActivation:true})]);
+      await client.query('COMMIT');
+      return {verifiedAwaitingAdmin:true};
+    }
     const activated=await client.query(`UPDATE poultry_subscriptions SET status='active',starts_at=NOW(),current_period_ends_at=${periodEndSql},next_billing_at=${periodEndSql},updated_at=NOW() WHERE id=$1 AND organisation_id=$2 AND status='pending' RETURNING id`,[payment.subscription_id,payment.organisation_id]);
     if(!activated.rowCount){await client.query('ROLLBACK');return {ignored:true};}
     await client.query("UPDATE poultry_payments SET status='verified',verified_at=NOW(),gateway_response=COALESCE(gateway_response,'{}'::jsonb)||$2::jsonb WHERE id=$1",[payment.id,JSON.stringify({verifiedChannel:verified.channel,verifiedAt:verified.paid_at,providerStatus:verified.status,verifiedMode:expectedMode})]);
