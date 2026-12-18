@@ -6,8 +6,8 @@ const text=v=>String(v??'').trim();
 const periodEndSql="CASE billing_interval WHEN 'weekly' THEN NOW()+INTERVAL '1 week' WHEN 'yearly' THEN NOW()+INTERVAL '1 year' ELSE NOW()+INTERVAL '1 month' END";
 const json=(res,status,data)=>res.status(status).json(data);
 
-async function activateVerifiedPayment(pool,reference,verified){
-  if(verified.status!=='success'||verified.currency!=='NGN') return {ignored:true};
+async function activateVerifiedPayment(pool,reference,verified,expectedMode){
+  if(verified.status!=='success'||verified.currency!=='NGN'||verified.reference!==reference||verified.domain!==expectedMode) return {ignored:true};
   const client=await pool.connect();
   try{
     await client.query('BEGIN');
@@ -15,11 +15,13 @@ async function activateVerifiedPayment(pool,reference,verified){
     if(!found.rowCount){await client.query('ROLLBACK');return {ignored:true};}
     const payment=found.rows[0];
     if(payment.status==='verified'){await client.query('COMMIT');return {alreadyProcessed:true};}
+    if(payment.status!=='pending'||payment.gateway_response?.mode!==expectedMode){await client.query('ROLLBACK');return {ignored:true};}
     const expected=Math.round(Number(payment.amount_ngn)*100);
     if(Number(verified.amount)!==expected){await client.query("UPDATE poultry_payments SET status='failed',gateway_response=COALESCE(gateway_response,'{}'::jsonb)||$2::jsonb WHERE id=$1",[payment.id,JSON.stringify({verificationError:'Amount mismatch',receivedAmount:verified.amount})]);await client.query('COMMIT');return {amountMismatch:true};}
-    await client.query("UPDATE poultry_payments SET status='verified',verified_at=NOW(),gateway_response=COALESCE(gateway_response,'{}'::jsonb)||$2::jsonb WHERE id=$1",[payment.id,JSON.stringify({verifiedChannel:verified.channel,verifiedAt:verified.paid_at,providerStatus:verified.status})]);
+    const activated=await client.query(`UPDATE poultry_subscriptions SET status='active',starts_at=NOW(),current_period_ends_at=${periodEndSql},next_billing_at=${periodEndSql},updated_at=NOW() WHERE id=$1 AND organisation_id=$2 AND status='pending' RETURNING id`,[payment.subscription_id,payment.organisation_id]);
+    if(!activated.rowCount){await client.query('ROLLBACK');return {ignored:true};}
+    await client.query("UPDATE poultry_payments SET status='verified',verified_at=NOW(),gateway_response=COALESCE(gateway_response,'{}'::jsonb)||$2::jsonb WHERE id=$1",[payment.id,JSON.stringify({verifiedChannel:verified.channel,verifiedAt:verified.paid_at,providerStatus:verified.status,verifiedMode:expectedMode})]);
     await client.query("UPDATE poultry_subscriptions SET status='cancelled',updated_at=NOW() WHERE organisation_id=$1 AND status='active' AND id<>$2",[payment.organisation_id,payment.subscription_id]);
-    await client.query(`UPDATE poultry_subscriptions SET status='active',starts_at=NOW(),current_period_ends_at=${periodEndSql},next_billing_at=${periodEndSql},updated_at=NOW() WHERE id=$1 AND status='pending'`,[payment.subscription_id]);
     await client.query('COMMIT');
     return {activated:true};
   }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
@@ -71,7 +73,7 @@ export default async function handler(req,res){
       const event=Buffer.isBuffer(raw)?JSON.parse(raw.toString('utf8')):typeof raw==='string'?JSON.parse(raw):req.body;
       if(event?.event==='charge.success'&&event?.data?.reference){
         const data=await verifyWithPaystack(event.data.reference,webhookMode);
-        await activateVerifiedPayment(pool,event.data.reference,data);
+        await activateVerifiedPayment(pool,event.data.reference,data,webhookMode);
       }
       return json(res,200,{received:true});
     }
@@ -148,7 +150,8 @@ export default async function handler(req,res){
       if(!owned.rowCount)return res.redirect(302,'/?payment=not-found');
       const paymentMode=await pool.query("SELECT gateway_response->>'mode' AS mode FROM poultry_payments WHERE payment_reference=$1",[reference]);
       const verified=await verifyWithPaystack(reference,paymentMode.rows[0]?.mode==='live'?'live':'test');
-      const outcome=await activateVerifiedPayment(pool,reference,verified);
+      const mode=paymentMode.rows[0]?.mode==='live'?'live':'test';
+      const outcome=await activateVerifiedPayment(pool,reference,verified,mode);
       return res.redirect(302,'/?payment='+(outcome.activated||outcome.alreadyProcessed?'success':outcome.amountMismatch?'amount-mismatch':'pending'));
     }
     return res.status(405).json({error:'Method not allowed'});
