@@ -40,7 +40,9 @@ export default async function handler(req,res){
     pool.query(`SELECT s.*,p.name AS plan_name,p.code AS plan_code FROM poultry_subscriptions s JOIN poultry_inventory_plans p ON p.id=s.plan_id WHERE s.organisation_id=$1 AND NOT EXISTS (SELECT 1 FROM poultry_payments pay WHERE pay.subscription_id=s.id AND pay.gateway='demo') ORDER BY s.created_at DESC LIMIT 1`,[orgId]),
     pool.query("SELECT id,subscription_id,gateway,payment_reference,amount_ngn,status,created_at,verified_at FROM poultry_payments WHERE organisation_id=$1 AND gateway IN ('manual_opay','manual_moniepoint') ORDER BY created_at DESC LIMIT 30",[orgId])
    ]);
-   return res.status(200).json({accounts,plans:plans.rows,subscription:subscription.rows[0]||null,payments:payments.rows,role:membership.rows[0].role});
+   const currentSubscription=subscription.rows[0]||null;
+   const customerPlans=currentSubscription?.status==='active'?plans.rows.filter(plan=>plan.id===currentSubscription.plan_id):plans.rows;
+   return res.status(200).json({accounts,plans:customerPlans,subscription:currentSubscription,payments:payments.rows,role:membership.rows[0].role});
   }
   if(req.method==='PUT'){
    if(user.role!=='super_admin')return sendError(res,403,'Only the Super Admin can change payment account details.');
@@ -63,6 +65,8 @@ export default async function handler(req,res){
    if(!membership.rowCount||!['owner','admin'].includes(membership.rows[0].role))return sendError(res,403,'Only organisation owners or administrators can submit subscription payments.');
    const plan=await pool.query("SELECT * FROM poultry_inventory_plans WHERE id=$1 AND is_active=TRUE",[planId]);
    if(!plan.rowCount)return sendError(res,404,'This subscription plan is no longer available.');
+   const currentActive=await pool.query(`SELECT plan_id FROM poultry_subscriptions WHERE organisation_id=$1 AND status='active' AND (current_period_ends_at IS NULL OR current_period_ends_at>NOW()) ORDER BY created_at DESC LIMIT 1`,[orgId]);
+   if(currentActive.rowCount&&currentActive.rows[0].plan_id!==planId)return sendError(res,409,'Your organisation already has an active plan. You can renew only your current plan; contact the Super Admin if you need a plan change.');
    const p=plan.rows[0],base=Number(p.discount_price_ngn??p.monthly_price_ngn);
    const amount=billingInterval==='weekly'?Math.ceil(base/4):billingInterval==='yearly'?base*12:base;
    if(!money(amount))return sendError(res,400,'The selected plan has an invalid price.');
