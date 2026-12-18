@@ -110,35 +110,52 @@ export default async function handler(req,res){
       if(active.rowCount&&active.rows[0].plan_id!==planId)return sendError(res,409,'Your organisation already has an active plan. Contact the Super Admin to change plans.');
       const mode=await currentMode(pool);
       const secret=secretForMode(mode);
-      const pending=await pool.query(`SELECT s.id AS subscription_id,pay.gateway,pay.status AS payment_status,pay.payment_reference,pay.gateway_response
-        FROM poultry_subscriptions s LEFT JOIN poultry_payments pay ON pay.subscription_id=s.id
+      const pending=await pool.query(`SELECT s.id AS subscription_id,
+          pay.id AS payment_id,pay.gateway,pay.status AS payment_status,
+          pay.payment_reference,pay.gateway_response
+        FROM poultry_subscriptions s
+        LEFT JOIN LATERAL (
+          SELECT id,gateway,status,payment_reference,gateway_response
+          FROM poultry_payments WHERE subscription_id=s.id
+          ORDER BY created_at DESC LIMIT 1
+        ) pay ON TRUE
         WHERE s.organisation_id=$1 AND s.status='pending'
         ORDER BY s.created_at DESC LIMIT 1`,[orgId]);
       if(pending.rowCount){
         const old=pending.rows[0];
-        if(old.gateway==='paystack'&&old.payment_status==='pending'){
+        // A subscription with no payment row is an orphan left by an interrupted
+        // checkout. It is safe to retire because no payment can be verified for it.
+        if(!old.payment_id){
+          await pool.query("UPDATE poultry_subscriptions SET status='cancelled',updated_at=NOW() WHERE id=$1 AND status='pending'",[old.subscription_id]);
+        }else if(old.gateway==='paystack'&&old.payment_status==='pending'){
           const oldMode=old.gateway_response?.mode;
           const oldUrl=old.gateway_response?.authorizationUrl;
-          if(oldMode===mode&&oldUrl)return json(res,200,{authorizationUrl:oldUrl,reference:old.payment_reference,resumed:true});
-          if(oldMode&&oldMode!==mode&&old.payment_reference){
+          if(oldMode===mode&&oldUrl){
+            return json(res,200,{authorizationUrl:oldUrl,reference:old.payment_reference,resumed:true});
+          }
+          if(oldMode&&old.payment_reference){
             const previous=await verifyWithPaystack(old.payment_reference,oldMode);
             if(previous.status==='success'){
               await activateVerifiedPayment(pool,old.payment_reference,previous,oldMode);
               return sendError(res,409,'Your previous Paystack payment was successful. Refresh your dashboard to see the activated subscription.');
             }
             if(['abandoned','failed'].includes(String(previous.status||'').toLowerCase())){
-              await pool.query("UPDATE poultry_payments SET status='failed',gateway_response=COALESCE(gateway_response,'{}'::jsonb)||$2::jsonb WHERE payment_reference=$1 AND status='pending'",[old.payment_reference,JSON.stringify({verificationStatus:previous.status,closedAfterModeChange:true})]);
+              await pool.query("UPDATE poultry_payments SET status='failed',gateway_response=COALESCE(gateway_response,'{}'::jsonb)||$2::jsonb WHERE id=$1 AND status='pending'",[old.payment_id,JSON.stringify({verificationStatus:previous.status,closedAfterRetry:true})]);
               await pool.query("UPDATE poultry_subscriptions SET status='cancelled',updated_at=NOW() WHERE id=$1 AND status='pending'",[old.subscription_id]);
+            }else if(oldMode!==mode){
+              return sendError(res,409,'Your previous Paystack payment is still pending in '+oldMode+' mode. It must be resolved before a new Live checkout can start.');
             }else{
-              return sendError(res,409,'A previous Paystack transaction is still pending in '+oldMode+' mode. Complete or resolve that transaction before starting a new Live payment.');
+              return sendError(res,409,'Your existing Paystack payment is still pending, but its checkout link is missing. Contact the Super Admin to investigate this transaction before paying again.');
             }
           }else{
-            return sendError(res,409,'A previous Paystack checkout is still pending. Please reopen the existing checkout or contact support if it no longer works.');
+            return sendError(res,409,'The previous Paystack payment is missing its payment-mode information. Contact the Super Admin before starting another payment.');
           }
         }else if(old.gateway&&old.gateway!=='paystack'){
           return sendError(res,409,'A bank-transfer subscription request is awaiting Super Admin review. It must be approved or rejected before another subscription can be started.');
+        }else if(old.payment_status==='verified'){
+          return sendError(res,409,'Your previous payment is verified. Refresh your dashboard to see your subscription status.');
         }else{
-          return sendError(res,409,'A previous subscription request is still pending. Contact the Super Admin to review it before starting another payment.');
+          return sendError(res,409,'A previous subscription payment needs Super Admin review. Ask the Super Admin to review it before starting another payment.');
         }
       }
       const base=Number(plan.rows[0].discount_price_ngn??plan.rows[0].monthly_price_ngn);
