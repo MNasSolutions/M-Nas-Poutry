@@ -108,13 +108,42 @@ export default async function handler(req,res){
       if(!plan.rowCount)return sendError(res,404,'This subscription plan is unavailable.');
       const active=await pool.query("SELECT plan_id FROM poultry_subscriptions WHERE organisation_id=$1 AND status='active' AND (current_period_ends_at IS NULL OR current_period_ends_at>NOW()) ORDER BY created_at DESC LIMIT 1",[orgId]);
       if(active.rowCount&&active.rows[0].plan_id!==planId)return sendError(res,409,'Your organisation already has an active plan. Contact the Super Admin to change plans.');
-      const pending=await pool.query("SELECT id FROM poultry_subscriptions WHERE organisation_id=$1 AND status='pending' ORDER BY created_at DESC LIMIT 1",[orgId]);
-      if(pending.rowCount)return sendError(res,409,'A subscription payment is already awaiting completion or review.');
+      const mode=await currentMode(pool);
+      const secret=secretForMode(mode);
+      const pending=await pool.query(`SELECT s.id AS subscription_id,pay.gateway,pay.status AS payment_status,pay.payment_reference,pay.gateway_response
+        FROM poultry_subscriptions s LEFT JOIN poultry_payments pay ON pay.subscription_id=s.id
+        WHERE s.organisation_id=$1 AND s.status='pending'
+        ORDER BY s.created_at DESC LIMIT 1`,[orgId]);
+      if(pending.rowCount){
+        const old=pending.rows[0];
+        if(old.gateway==='paystack'&&old.payment_status==='pending'){
+          const oldMode=old.gateway_response?.mode;
+          const oldUrl=old.gateway_response?.authorizationUrl;
+          if(oldMode===mode&&oldUrl)return json(res,200,{authorizationUrl:oldUrl,reference:old.payment_reference,resumed:true});
+          if(oldMode&&oldMode!==mode&&old.payment_reference){
+            const previous=await verifyWithPaystack(old.payment_reference,oldMode);
+            if(previous.status==='success'){
+              await activateVerifiedPayment(pool,old.payment_reference,previous,oldMode);
+              return sendError(res,409,'Your previous Paystack payment was successful. Refresh your dashboard to see the activated subscription.');
+            }
+            if(['abandoned','failed'].includes(String(previous.status||'').toLowerCase())){
+              await pool.query("UPDATE poultry_payments SET status='failed',gateway_response=COALESCE(gateway_response,'{}'::jsonb)||$2::jsonb WHERE payment_reference=$1 AND status='pending'",[old.payment_reference,JSON.stringify({verificationStatus:previous.status,closedAfterModeChange:true})]);
+              await pool.query("UPDATE poultry_subscriptions SET status='cancelled',updated_at=NOW() WHERE id=$1 AND status='pending'",[old.subscription_id]);
+            }else{
+              return sendError(res,409,'A previous Paystack transaction is still pending in '+oldMode+' mode. Complete or resolve that transaction before starting a new Live payment.');
+            }
+          }else{
+            return sendError(res,409,'A previous Paystack checkout is still pending. Please reopen the existing checkout or contact support if it no longer works.');
+          }
+        }else if(old.gateway&&old.gateway!=='paystack'){
+          return sendError(res,409,'A bank-transfer subscription request is awaiting Super Admin review. It must be approved or rejected before another subscription can be started.');
+        }else{
+          return sendError(res,409,'A previous subscription request is still pending. Contact the Super Admin to review it before starting another payment.');
+        }
+      }
       const base=Number(plan.rows[0].discount_price_ngn??plan.rows[0].monthly_price_ngn);
       const amount=interval==='weekly'?Math.ceil(base/4):interval==='yearly'?base*12:base;
       if(!Number.isFinite(amount)||amount<=0)return sendError(res,400,'The selected plan has an invalid price.');
-      const mode=await currentMode(pool);
-      const secret=secretForMode(mode);
       const email=text(user.email).toLowerCase();
       const reference='MNP-'+crypto.randomUUID().replace(/-/g,'').toUpperCase();
       const client=await pool.connect();
