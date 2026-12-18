@@ -20,7 +20,7 @@ export default async function handler(req,res){
    const setting=await pool.query("SELECT setting_value FROM poultry_site_settings WHERE setting_key='manualPaymentAccounts'");
    const accounts=setting.rows[0]?.setting_value||[];
    if(user.role==='super_admin'){
-    const [payments,plans,subscriptions]=await Promise.all([
+    const [payments,plans,subscriptions,autoSetting,revenue]=await Promise.all([
      pool.query(`SELECT pay.*,s.billing_interval,o.name AS organisation_name,u.email AS customer_email,p.name AS plan_name
       FROM poultry_payments pay JOIN poultry_organisations o ON o.id=pay.organisation_id
       LEFT JOIN poultry_users u ON u.id=o.created_by
@@ -28,9 +28,11 @@ export default async function handler(req,res){
       LEFT JOIN poultry_inventory_plans p ON p.id=s.plan_id
       ORDER BY pay.created_at DESC LIMIT 300`),
      pool.query("SELECT id,code,name,monthly_price_ngn,discount_price_ngn,discount_label,max_items,max_warehouses,features FROM poultry_inventory_plans WHERE is_active=TRUE ORDER BY sort_order,monthly_price_ngn"),
-     pool.query(`SELECT s.id,s.status,s.billing_interval,s.monthly_price_ngn,s.starts_at,s.current_period_ends_at,s.created_at,o.id AS organisation_id,o.name AS organisation_name,u.email AS customer_email,p.name AS plan_name FROM poultry_subscriptions s JOIN poultry_organisations o ON o.id=s.organisation_id LEFT JOIN poultry_users u ON u.id=o.created_by LEFT JOIN poultry_inventory_plans p ON p.id=s.plan_id ORDER BY s.created_at DESC LIMIT 300`)
+     pool.query(`SELECT s.id,s.status,s.billing_interval,s.monthly_price_ngn,s.starts_at,s.current_period_ends_at,s.created_at,o.id AS organisation_id,o.name AS organisation_name,u.email AS customer_email,p.name AS plan_name FROM poultry_subscriptions s JOIN poultry_organisations o ON o.id=s.organisation_id LEFT JOIN poultry_users u ON u.id=o.created_by LEFT JOIN poultry_inventory_plans p ON p.id=s.plan_id ORDER BY s.created_at DESC LIMIT 300`),
+     pool.query("SELECT setting_value FROM poultry_site_settings WHERE setting_key='autoApproveSubscriptions'"),
+     pool.query("SELECT COALESCE(SUM(amount_ngn),0) AS total_revenue,COUNT(*)::int AS successful_payments,COALESCE(SUM(amount_ngn) FILTER (WHERE verified_at >= date_trunc('month',NOW())),0) AS this_month FROM poultry_payments WHERE status='verified' AND gateway<>'demo'")
     ]);
-    return res.status(200).json({accounts,payments:payments.rows,plans:plans.rows,subscriptions:subscriptions.rows});
+    return res.status(200).json({accounts,payments:payments.rows,plans:plans.rows,subscriptions:subscriptions.rows,autoApproveSubscriptions:autoSetting.rows[0]?.setting_value!==false,revenue:revenue.rows[0]});
    }
    const orgId=textValue(req.query?.organisationId,80);
    const membership=await pool.query("SELECT role FROM poultry_organisation_members WHERE organisation_id=$1 AND user_id=$2",[orgId,user.id]);
@@ -89,6 +91,12 @@ export default async function handler(req,res){
   }
   if(req.method==='PATCH'){
    if(user.role!=='super_admin')return sendError(res,403,'Only the Super Admin can review subscription payments.');
+   if(req.body?.action==='auto_approve_subscriptions'){
+    const enabled=req.body?.enabled;
+    if(typeof enabled!=='boolean')return sendError(res,400,'Choose whether automatic subscription approval is on or off.');
+    await pool.query("INSERT INTO poultry_site_settings(setting_key,setting_value) VALUES('autoApproveSubscriptions',$1::jsonb) ON CONFLICT(setting_key) DO UPDATE SET setting_value=EXCLUDED.setting_value,updated_at=NOW()",[JSON.stringify(enabled)]);
+    return res.status(200).json({ok:true,autoApproveSubscriptions:enabled});
+   }
    if(req.body?.action==='subscription_status'){
     const subscriptionId=textValue(req.body?.subscriptionId,80),status=textValue(req.body?.status,20);
     if(!subscriptionId||!['active','suspended'].includes(status))return sendError(res,400,'Choose a subscription and set it to active or suspended.');
@@ -104,10 +112,11 @@ export default async function handler(req,res){
     const found=await client.query("SELECT * FROM poultry_payments WHERE id=$1 FOR UPDATE",[paymentId]);
     if(!found.rowCount){await client.query('ROLLBACK');return sendError(res,404,'Payment not found.');}
     const payment=found.rows[0];
-    if(payment.status!=='pending'){await client.query('ROLLBACK');return sendError(res,409,'This payment has already been reviewed.');}
-    if(payment.gateway==='paystack'){await client.query('ROLLBACK');return sendError(res,409,'Paystack payments are verified automatically. Manual approval is disabled.');}
+    const paystackVerified=payment.gateway==='paystack'&&payment.status==='verified';
+    if(payment.status!=='pending'&&!paystackVerified){await client.query('ROLLBACK');return sendError(res,409,'This payment has already been reviewed.');}
+    if(payment.gateway==='paystack'&&!paystackVerified){await client.query('ROLLBACK');return sendError(res,409,'Paystack payments must first be verified by Paystack.');}
     if(decision==='approve'){
-     await client.query("UPDATE poultry_payments SET status='verified',verified_at=NOW() WHERE id=$1",[paymentId]);
+     if(!paystackVerified)await client.query("UPDATE poultry_payments SET status='verified',verified_at=NOW() WHERE id=$1",[paymentId]);
      await client.query("UPDATE poultry_subscriptions SET status='cancelled',updated_at=NOW() WHERE organisation_id=$1 AND status='active' AND id<>$2",[payment.organisation_id,payment.subscription_id]);
      await client.query(`UPDATE poultry_subscriptions SET status='active',starts_at=NOW(),current_period_ends_at=${periodEndSql},next_billing_at=${periodEndSql},updated_at=NOW() WHERE id=$1 AND status='pending'`,[payment.subscription_id]);
     }else{
