@@ -55,7 +55,7 @@ useEffect(()=>{
   finally{busy=false;}
  };
  reconcile();
- const timer=window.setInterval(reconcile,15000);
+ const timer=window.setInterval(reconcile,5000);
  const onVisible=()=>{if(document.visibilityState==='visible')reconcile();};
  window.addEventListener('focus',reconcile);
  document.addEventListener('visibilitychange',onVisible);
