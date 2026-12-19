@@ -49,10 +49,49 @@ async function verifyWithPaystack(reference,mode='test'){
   return result.data;
 }
 
+function webhookSecretsForMode(mode){
+  const prefix=mode==='live'?'PAYSTACK_LIVE':'PAYSTACK_TEST';
+  return [
+    process.env[prefix+'_WEBHOOK_SECRET']||'',
+    process.env[prefix+'_WEBHOOK_SECRET_PREVIOUS']||''
+  ].filter(Boolean);
+}
+
 function validWebhook(req){
-  const raw=req.rawBody??req.bodyRaw??(Buffer.isBuffer(req.body)?req.body:null);
-  if(!raw)return false;
-  const signature=String(req.headers['x-paystack-signature']||'');
+  const rawValue=req.rawBody??req.bodyRaw??(Buffer.isBuffer(req.body)?req.body:null);
+  if(!rawValue)return false;
+  const raw=Buffer.isBuffer(rawValue)?rawValue:Buffer.from(String(rawValue),'utf8');
+  const headers=req.headers||{};
+  const modern=String(headers['paystack-signature']||headers['Paystack-Signature']||'').trim();
+
+  // Prefer Paystack's timestamped signing secret whenever that header is present.
+  // Never fall back to the legacy header if a modern signature was supplied but invalid.
+  if(modern){
+    const parts=modern.split(',').map(part=>part.trim());
+    const timestampPart=parts.find(part=>part.startsWith('t='));
+    const timestamp=Number(timestampPart?.slice(2));
+    if(!Number.isInteger(timestamp)||Math.abs(Math.floor(Date.now()/1000)-timestamp)>300)return false;
+    const signatures=parts.filter(part=>part.startsWith('v1=')).map(part=>part.slice(3));
+    if(!signatures.length)return false;
+    for(const mode of ['test','live']){
+      for(const secret of webhookSecretsForMode(mode)){
+        try{
+          const expected=crypto.createHmac('sha512',secret).update(String(timestamp)+'.').update(raw).digest();
+          for(const item of signatures){
+            const separator=item.indexOf(':');
+            const supplied=separator>=0?item.slice(separator+1):item;
+            if(!/^[a-f0-9]{128}$/i.test(supplied))continue;
+            if(crypto.timingSafeEqual(expected,Buffer.from(supplied,'hex')))return mode;
+          }
+        }catch{}
+      }
+    }
+    return false;
+  }
+
+  // Backward compatibility: Paystack sends this legacy header while the API
+  // secret key remains enabled. Keep it until the new signing secret is active.
+  const signature=String(headers['x-paystack-signature']||'');
   if(!/^[a-f0-9]{128}$/i.test(signature))return false;
   for(const mode of ['test','live']){
     try{
