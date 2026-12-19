@@ -237,7 +237,6 @@ export default async function handler(req,res){
       if(!verified)return res.redirect(302,'/?payment=pending');
       const outcome=await activateVerifiedPayment(pool,reference,verified,mode);
       return res.redirect(302,'/?payment='+(outcome.activated||outcome.alreadyProcessed?'success':outcome.amountMismatch?'amount-mismatch':'pending'));
-      const verified=await verifyWithPaystack(reference,paymentMode.rows[0]?.mode==='live'?'live':'test');
 
     }
     return res.status(405).json({error:'Method not allowed'});
