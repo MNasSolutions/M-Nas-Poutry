@@ -33,7 +33,7 @@ export default async function handler(req,res){
      pool.query("SELECT setting_value FROM poultry_site_settings WHERE setting_key='autoApproveSubscriptions'"),
      pool.query("SELECT COALESCE(SUM(amount_ngn),0) AS total_revenue,COUNT(*)::int AS successful_payments,COALESCE(SUM(amount_ngn) FILTER (WHERE verified_at >= date_trunc('month',NOW())),0) AS this_month FROM poultry_payments WHERE status='verified' AND gateway<>'demo'")
     ]);
-    return res.status(200).json({accounts,payments:payments.rows,plans:plans.rows,subscriptions:subscriptions.rows,autoApproveSubscriptions:autoSetting.rows[0]?.setting_value!==false,revenue:revenue.rows[0]});
+    return res.status(200).json({accounts,payments:payments.rows,plans:plans.rows,subscriptions:subscriptions.rows,autoApproveSubscriptions:true,revenue:revenue.rows[0]});
    }
    const orgId=textValue(req.query?.organisationId,80);
    const membership=await pool.query("SELECT role FROM poultry_organisation_members WHERE organisation_id=$1 AND user_id=$2",[orgId,user.id]);
