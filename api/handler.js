@@ -60,15 +60,22 @@ function resolveRoute(req) {
   return segments.map(part => decodeURIComponent(String(part))).filter(Boolean).join('/');
 }
 
-export default async function handler(req, res) {
-  let key;
-  try {
-    key = resolveRoute(req);
-  } catch {
-    return res.status(400).json({ error: 'Invalid API route path.' });
-  }
-  const target = routes[key];
-  if (!target) {
+async function readApiRequestBody(req) {
+  if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) return;
+  const chunks = [];
+  await new Promise((resolve, reject) => {
+    req.on('data', chunk => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)));
+    req.on('end', resolve);
+    req.on('error', reject);
+  });
+  const raw = Buffer.concat(chunks);
+  req.rawBody = raw;
+  const contentType = St  try {
+    await readApiRequestBody(req);
+  } catch (error) {
+    console.error('Could not read API request body:', error);
+    return res.status(400).json({ error: 'Invalid or unreadable request body.' });
+  }  if (!target) {
     console.warn('Unmatched API route:', { key, url: req.url, queryPath: req.query?.path });
     return res.status(404).json({ error: 'API route not found.', route: key || null });
   }
