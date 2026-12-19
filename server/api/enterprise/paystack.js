@@ -17,7 +17,6 @@ async function activateVerifiedPayment(pool,reference,verified,expectedMode){
     if(!['pending','verified'].includes(payment.status)){await client.query('ROLLBACK');return {ignored:true};}
     const recordedMode=payment.gateway_response?.mode||payment.gateway_response?.verifiedMode;
     if(recordedMode&&recordedMode!==expectedMode){await client.query('ROLLBACK');return {ignored:true};}
-    if(payment.status==='pending'&&!recordedMode){await client.query('ROLLBACK');return {ignored:true};}
     const expected=Math.round(Number(payment.amount_ngn)*100);
     if(Number(verified.amount)!==expected){if(payment.status==='pending'){await client.query("UPDATE poultry_payments SET status='failed',gateway_response=COALESCE(gateway_response,'{}'::jsonb)||$2::jsonb WHERE id=$1",[payment.id,JSON.stringify({verificationError:'Amount mismatch',receivedAmount:verified.amount})]);await client.query('COMMIT');}else{await client.query('ROLLBACK');}return {amountMismatch:true};}
     // Paystack success is always auto-approved after server-side verification.
@@ -112,17 +111,20 @@ export default async function handler(req,res){
         const pendingPayments=await pool.query("SELECT payment_reference,gateway_response FROM poultry_payments WHERE organisation_id=$1 AND gateway='paystack' AND status IN ('pending','verified') AND payment_reference IS NOT NULL ORDER BY created_at DESC LIMIT 10",[orgId]);
         let verifiedCount=0,activatedCount=0;
         for(const item of pendingPayments.rows){
-          const mode=item.gateway_response?.mode||item.gateway_response?.verifiedMode;
-          if(!['test','live'].includes(mode))continue;
-          try{
-            const result=await verifyWithPaystack(item.payment_reference,mode);
-            if(result.status==='success'){
-              verifiedCount++;
-              const outcome=await activateVerifiedPayment(pool,item.payment_reference,result,mode);
-              if(outcome.activated)activatedCount++;
+          const recordedMode=item.gateway_response?.mode||item.gateway_response?.verifiedMode;
+          const modes=['live','test'].filter(mode=>!recordedMode||mode===recordedMode);
+          for(const mode of modes){
+            try{
+              const result=await verifyWithPaystack(item.payment_reference,mode);
+              if(result.status==='success'&&result.domain===mode){
+                verifiedCount++;
+                const outcome=await activateVerifiedPayment(pool,item.payment_reference,result,mode);
+                if(outcome.activated)activatedCount++;
+                break;
+              }
+            }catch(error){
+              console.warn('Paystack pending-payment reconciliation failed:',item.payment_reference,mode,error.message);
             }
-          }catch(error){
-            console.warn('Paystack pending-payment reconciliation failed:',item.payment_reference,error.message);
           }
         }
         return json(res,200,{ok:true,checked:pendingPayments.rowCount,verifiedCount,activatedCount});
@@ -223,10 +225,20 @@ export default async function handler(req,res){
       const owned=await pool.query("SELECT pay.id,pay.organisation_id FROM poultry_payments pay JOIN poultry_organisation_members m ON m.organisation_id=pay.organisation_id WHERE pay.payment_reference=$1 AND pay.gateway='paystack' AND m.user_id=$2",[reference,user.id]);
       if(!owned.rowCount)return res.redirect(302,'/?payment=not-found');
       const paymentMode=await pool.query("SELECT gateway_response->>'mode' AS mode FROM poultry_payments WHERE payment_reference=$1",[reference]);
-      const verified=await verifyWithPaystack(reference,paymentMode.rows[0]?.mode==='live'?'live':'test');
-      const mode=paymentMode.rows[0]?.mode==='live'?'live':'test';
+      const recordedMode=paymentMode.rows[0]?.mode;
+      let verified,mode;
+      const modes=['live','test'].filter(candidate=>!recordedMode||candidate===recordedMode);
+      for(const candidate of modes){
+        try{
+          const result=await verifyWithPaystack(reference,candidate);
+          if(result.domain===candidate){verified=result;mode=candidate;break;}
+        }catch(error){if(candidate===modes[modes.length-1])throw error;}
+      }
+      if(!verified)return res.redirect(302,'/?payment=pending');
       const outcome=await activateVerifiedPayment(pool,reference,verified,mode);
       return res.redirect(302,'/?payment='+(outcome.activated||outcome.alreadyProcessed?'success':outcome.amountMismatch?'amount-mismatch':'pending'));
+      const verified=await verifyWithPaystack(reference,paymentMode.rows[0]?.mode==='live'?'live':'test');
+
     }
     return res.status(405).json({error:'Method not allowed'});
   }catch(e){
