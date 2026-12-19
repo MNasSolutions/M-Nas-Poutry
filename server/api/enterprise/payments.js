@@ -109,17 +109,25 @@ export default async function handler(req,res){
     const found=await client.query("SELECT * FROM poultry_payments WHERE id=$1 FOR UPDATE",[paymentId]);
     if(!found.rowCount){await client.query('ROLLBACK');return sendError(res,404,'Payment not found.');}
     const payment=found.rows[0];
-    const paystackVerified=payment.gateway==='paystack'&&payment.status==='verified';
-    if(payment.status!=='pending'&&!paystackVerified){await client.query('ROLLBACK');return sendError(res,409,'This payment has already been reviewed.');}
-    if(payment.gateway==='paystack'&&!paystackVerified){await client.query('ROLLBACK');return sendError(res,409,'Paystack payments must first be verified by Paystack.');}
-    if(decision==='approve'){
-     if(!paystackVerified)await client.query("UPDATE poultry_payments SET status='verified',verified_at=NOW() WHERE id=$1",[paymentId]);
-     await client.query("UPDATE poultry_subscriptions SET status='cancelled',updated_at=NOW() WHERE organisation_id=$1 AND status='active' AND id<>$2",[payment.organisation_id,payment.subscription_id]);
-     await client.query(`UPDATE poultry_subscriptions SET status='active',starts_at=NOW(),current_period_ends_at=${periodEndSql},next_billing_at=${periodEndSql},updated_at=NOW() WHERE id=$1 AND status='pending'`,[payment.subscription_id]);
-    }else{
-     await client.query("UPDATE poultry_payments SET status='failed' WHERE id=$1",[paymentId]);
-     await client.query("UPDATE poultry_subscriptions SET status='cancelled',updated_at=NOW() WHERE id=$1 AND status='pending'",[payment.subscription_id]);
+    // Paystack is the only supported subscription gateway. Never allow legacy
+    // OPay, Moniepoint, demo, or other pending records to be manually approved.
+    if(payment.gateway!=='paystack'){
+     await client.query('ROLLBACK');
+     return sendError(res,409,'Only Paystack payments are accepted. Legacy or manual payment records cannot grant subscription access.');
     }
+    // Provider verification is authoritative. A pending/failed/abandoned
+    // checkout cannot be approved, and a verified successful payment cannot
+    // be manually rejected or downgraded by this review endpoint.
+    if(payment.status!=='verified'){
+     await client.query('ROLLBACK');
+     return sendError(res,409,'Paystack has not verified a successful payment. Pending, failed or abandoned checkouts cannot grant access.');
+    }
+    if(decision!=='approve'){
+     await client.query('ROLLBACK');
+     return sendError(res,409,'A verified successful Paystack payment cannot be rejected manually.');
+    }
+    await client.query("UPDATE poultry_subscriptions SET status='cancelled',updated_at=NOW() WHERE organisation_id=$1 AND status='active' AND id<>$2",[payment.organisation_id,payment.subscription_id]);
+    await client.query(`UPDATE poultry_subscriptions SET status='active',starts_at=COALESCE(starts_at,NOW()),current_period_ends_at=CASE WHEN current_period_ends_at IS NULL OR current_period_ends_at<=NOW() THEN ${periodEndSql} ELSE current_period_ends_at END,next_billing_at=CASE WHEN next_billing_at IS NULL OR next_billing_at<=NOW() THEN ${periodEndSql} ELSE next_billing_at END,updated_at=NOW() WHERE id=$1 AND status IN ('pending','suspended')`,[payment.subscription_id]);
     await client.query('COMMIT');
     return res.status(200).json({ok:true,status:decision==='approve'?'verified':'failed'});
    }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
