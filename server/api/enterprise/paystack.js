@@ -14,7 +14,8 @@ async function activateVerifiedPayment(pool,reference,verified,expectedMode){
     const found=await client.query("SELECT * FROM poultry_payments WHERE payment_reference=$1 AND gateway='paystack' FOR UPDATE",[reference]);
     if(!found.rowCount){await client.query('ROLLBACK');return {ignored:true};}
     const payment=found.rows[0];
-    if(!['pending','verified'].includes(payment.status)){await client.query('ROLLBACK');return {ignored:true};}
+    if(payment.status==='verified'){await client.query('ROLLBACK');return {alreadyProcessed:true};}
+    if(payment.status!=='pending'){await client.query('ROLLBACK');return {ignored:true};}
     const recordedMode=payment.gateway_response?.mode||payment.gateway_response?.verifiedMode;
     if(recordedMode&&recordedMode!==expectedMode){await client.query('ROLLBACK');return {ignored:true};}
     const expected=Math.round(Number(payment.amount_ngn)*100);
@@ -62,7 +63,7 @@ async function currentMode(pool){
 }
 async function verifyWithPaystack(reference,mode='test'){
   const secret=secretForMode(mode);
-  const response=await fetch('https://api.paystack.co/transaction/verify/'+encodeURIComponent(reference),{headers:{Authorization:'Bearer '+secret}});
+  const response=await fetch('https://api.paystack.co/transaction/verify/'+encodeURIComponent(reference),{headers:{Authorization:'Bearer '+secret},signal:AbortSignal.timeout(12000)});
   const result=await response.json();
   if(!response.ok||!result.status||!result.data)throw new Error(result.message||'Paystack could not verify this transaction.');
   return result.data;
@@ -181,31 +182,10 @@ export default async function handler(req,res){
         }
         if(!verified)return json(res,200,{ok:false,reference,paymentStatus:payment.status,subscriptionStatus:sub.rows[0]?.status||'missing',recordedMode:recordedMode||null,verificationError:lastError||'Paystack did not confirm this transaction.'});
         if(await markUnpaidPayment(pool,reference,verified))return json(res,200,{ok:false,reference,verified:true,providerStatus:verified.status,paymentStatus:'failed',subscriptionStatus:'cancelled',message:'Payment was not completed. Subscription access was not granted.'});
-        if(await markUnpaidPayment(pool,reference,verified))return json(res,200,{ok:false,reference,verified:true,providerStatus:verified.status,paymentStatus:'failed',subscriptionStatus:'cancelled',message:'Payment was not completed. Subscription access was not granted.'});
         const outcome=await activateVerifiedPayment(pool,reference,verified,verifiedMode);
         const refreshed=await pool.query("SELECT status,starts_at,current_period_ends_at FROM poultry_subscriptions WHERE id=$1",[payment.subscription_id]);
         const paymentRefreshed=await pool.query("SELECT status FROM poultry_payments WHERE id=$1",[payment.id]);
         return json(res,200,{ok:!!refreshed.rows[0]&&refreshed.rows[0].status==='active',reference,verified:true,verifiedMode,providerStatus:verified.status,providerCurrency:verified.currency,providerAmount:verified.amount,expectedAmount:Number(payment.amount_ngn)*100,paymentStatus:paymentRefreshed.rows[0]?.status||'missing',subscriptionStatus:refreshed.rows[0]?.status||'missing',startsAt:refreshed.rows[0]?.starts_at||null,validUntil:refreshed.rows[0]?.current_period_ends_at||null,activationOutcome:outcome});
-      }
-      if(req.body?.action==='reconcile_reference'){
-        if(user.role!=='super_admin')return sendError(res,403,'Only the Super Admin can reconcile a payment reference.');
-        const reference=text(req.body?.reference);
-        if(!/^MNP-[A-F0-9]{32}$/i.test(reference))return sendError(res,400,'Enter a valid M Nas Paystack reference.');
-        const record=await pool.query("SELECT id,organisation_id,subscription_id,status,amount_ngn,gateway_response FROM poultry_payments WHERE payment_reference=$1 AND gateway='paystack'",[reference]);
-        if(!record.rowCount)return sendError(res,404,'No Paystack payment record was found for this reference.');
-        const payment=record.rows[0],recordedMode=payment.gateway_response?.mode||payment.gateway_response?.verifiedMode;
-        let verified=null,verifiedMode=null,lastError=null;
-        for(const candidate of (recordedMode?[recordedMode]:['live','test'])){
-          try{const data=await verifyWithPaystack(reference,candidate);if(data.reference===reference&&data.domain===candidate){verified=data;verifiedMode=candidate;break;}lastError='Paystack reference or mode did not match.';}
-          catch(error){lastError=error.message;}
-        }
-        if(!verified)return json(res,200,{ok:false,reference,paymentStatus:payment.status,verificationError:lastError||'Paystack did not confirm this transaction.'});
-        const outcome=await activateVerifiedPayment(pool,reference,verified,verifiedMode);
-        const [sub,pay]=await Promise.all([
-          pool.query("SELECT status,starts_at,current_period_ends_at FROM poultry_subscriptions WHERE id=$1",[payment.subscription_id]),
-          pool.query("SELECT status FROM poultry_payments WHERE id=$1",[payment.id])
-        ]);
-        return json(res,200,{ok:sub.rows[0]?.status==='active',reference,verified:true,verifiedMode,providerStatus:verified.status,providerCurrency:verified.currency,providerAmount:verified.amount,expectedAmount:Number(payment.amount_ngn)*100,paymentStatus:pay.rows[0]?.status||'missing',subscriptionStatus:sub.rows[0]?.status||'missing',startsAt:sub.rows[0]?.starts_at||null,validUntil:sub.rows[0]?.current_period_ends_at||null,activationOutcome:outcome});
       }
       if(req.body?.action==='sync_pending'){
         const orgId=text(req.body?.organisationId);
@@ -311,10 +291,10 @@ export default async function handler(req,res){
       try{
         
         const callback='https://mnaspoultry.vercel.app/api/enterprise/paystack';
-        const response=await fetch('https://api.paystack.co/transaction/initialize',{method:'POST',headers:{Authorization:'Bearer '+secret,'Content-Type':'application/json'},body:JSON.stringify({email,amount:String(Math.round(amount*100)),currency:'NGN',reference,callback_url:callback,channels:['card','bank','bank_transfer','ussd'],metadata:{organisationId:orgId,subscriptionId,paymentId,planName:plan.rows[0].name,billingInterval:interval,custom_fields:[{display_name:'M Nas Poultry Subscription',variable_name:'subscription',value:plan.rows[0].name+' '+interval}]}})});
+        const response=await fetch('https://api.paystack.co/transaction/initialize',{method:'POST',headers:{Authorization:'Bearer '+secret,'Content-Type':'application/json'},body:JSON.stringify({email,amount:String(Math.round(amount*100)),currency:'NGN',reference,callback_url:callback,channels:['card','bank','bank_transfer','ussd'],metadata:{organisationId:orgId,subscriptionId,paymentId,planName:plan.rows[0].name,billingInterval:interval,custom_fields:[{display_name:'M Nas Poultry Subscription',variable_name:'subscription',value:plan.rows[0].name+' '+interval}]}}),signal:AbortSignal.timeout(12000)});
         const initialized=await response.json();
         if(!response.ok||!initialized.status||!initialized.data?.authorization_url)throw new Error(initialized.message||'Paystack could not initialize checkout.');
-        await pool.query("UPDATE poultry_payments SET gateway_response=COALESCE(gateway_response,'{}'::jsonb)||$2::jsonb WHERE id=$1",[paymentId,JSON.stringify({authorizationUrl:initialized.data.authorization_url,accessCode:initialized.data.access_code})]);
+        await pool.query("UPDATE poultry_payments SET gateway_response=COALESCE(gateway_response,'{}'::jsonb)||$2::jsonb WHERE id=$1",[paymentId,JSON.stringify({authorizationUrl:initialized.data.authorization_url})]);
         return json(res,200,{authorizationUrl:initialized.data.authorization_url,reference,mode,livePayment:mode==='live'});
       }catch(e){
         await pool.query("UPDATE poultry_payments SET status='failed',gateway_response=COALESCE(gateway_response,'{}'::jsonb)||$2::jsonb WHERE id=$1",[paymentId,JSON.stringify({initializationError:String(e.message||e)})]);
@@ -340,6 +320,8 @@ export default async function handler(req,res){
         }catch(error){if(candidate===modes[modes.length-1])throw error;}
       }
       if(!verified)return res.redirect(302,'/?payment=pending');
+      if(!/^MNP-[A-F0-9]{32}$/i.test(reference))return res.redirect(302,'/?payment=not-found');
+      if(await markUnpaidPayment(pool,reference,verified))return res.redirect(302,'/?payment=failed');
       const outcome=await activateVerifiedPayment(pool,reference,verified,mode);
       return res.redirect(302,'/?payment='+(outcome.activated||outcome.alreadyProcessed?'success':outcome.amountMismatch?'amount-mismatch':'pending'));
 
