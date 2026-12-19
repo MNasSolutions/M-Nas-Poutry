@@ -31,6 +31,36 @@ useEffect(()=>{if(user?.role==='super_admin')refreshAccounts();},[user]);useEffe
 const loadPlans=async()=>{try{const r=await fetch('/api/enterprise/plans');const x=await readJson(r);if(!r.ok)throw new Error(x.error||'Could not load subscription plans.');setPlans(x.plans||[]);}catch(err){M(err.message);}};
 const loadSubscriptionData=async()=>{if(!user)return;try{if(user.role!=='super_admin'&&activeOrg?.id){try{const syncResponse=await fetch('/api/enterprise/paystack',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'sync_pending',organisationId:activeOrg.id})});if(!syncResponse.ok){const syncResult=await readJson(syncResponse);throw new Error(syncResult.error||'Could not verify your pending Paystack payment.');}}catch(syncError){console.warn('Could not reconcile pending Paystack payments:',syncError);}}const url=user.role==='super_admin'?'/api/enterprise/payments':'/api/enterprise/payments?organisationId='+encodeURIComponent(activeOrg?.id||'');const r=await fetch(url);const x=await readJson(r);if(!r.ok)throw new Error(x.error||'Could not load subscription information.');setSubscriptionData({plans:x.plans||[],accounts:x.accounts||[],payments:x.payments||[],subscriptions:x.subscriptions||[],subscription:x.subscription||null,autoApproveSubscriptions:x.autoApproveSubscriptions!==false,revenue:x.revenue||{total_revenue:0,successful_payments:0,this_month:0}});if(user.role==='super_admin'){const a=x.accounts||[];const op=a.find(v=>v.method==='OPay')||{},mp=a.find(v=>v.method==='Moniepoint')||{};setPaymentAccountsForm({opayName:op.accountName||'',opayNumber:op.accountNumber||'',moniepointName:mp.accountName||'',moniepointNumber:mp.accountNumber||''});try{const pr=await fetch('/api/enterprise/paystack');const px=await readJson(pr);if(pr.ok)setPaystackSettings(px);}catch{}}else if(!paymentForm.planId&&x.plans?.length)setPaymentForm(v=>({...v,planId:x.plans[0].id}));}catch(err){M(err.message);}};
 
+useEffect(()=>{
+ if(!user||user.role==='super_admin'||!activeOrg?.id)return;
+ let alive=true,busy=false;
+ const reconcile=async()=>{
+  if(busy||!navigator.onLine)return;
+  busy=true;
+  try{
+   const response=await fetch('/api/enterprise/paystack',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'sync_pending',organisationId:activeOrg.id})});
+   const result=await readJson(response);
+   if(!response.ok)throw new Error(result.error||'Automatic payment verification is temporarily unavailable.');
+   if(!alive)return;
+   if((result.activatedCount||0)>0){
+    const fresh=await fetch('/api/enterprise/payments?organisationId='+encodeURIComponent(activeOrg.id));
+    const data=await readJson(fresh);
+    if(fresh.ok&&alive){
+     setSubscriptionData(v=>({...v,plans:data.plans||[],payments:data.payments||[],subscription:data.subscription||null}));
+     T('Plan Dashboard');
+     M('Paystack payment verified. Your subscription is now active and your plan dashboard is unlocked.');
+    }
+   }
+  }catch(error){console.warn('Automatic subscription verification:',error);}
+  finally{busy=false;}
+ };
+ reconcile();
+ const timer=window.setInterval(reconcile,15000);
+ const onVisible=()=>{if(document.visibilityState==='visible')reconcile();};
+ window.addEventListener('focus',reconcile);
+ document.addEventListener('visibilitychange',onVisible);
+ return()=>{alive=false;window.clearInterval(timer);window.removeEventListener('focus',reconcile);document.removeEventListener('visibilitychange',onVisible);};
+},[user?.id,user?.role,activeOrg?.id]);
 useEffect(()=>{if(!user||!activeOrg?.id)return;const paymentStatus=new URLSearchParams(window.location.search).get('payment');if(paymentStatus==='success'){let alive=true;(async()=>{await loadSubscriptionData();if(!alive)return;T('Plan Dashboard');M('Paystack payment verified. Your subscription is activated and your dashboard is unlocked.');window.history.replaceState({},'',window.location.pathname);})();return()=>{alive=false;};}if(paymentStatus==='pending'||paymentStatus==='amount-mismatch'){M(paymentStatus==='pending'?'Paystack has not confirmed the payment yet. Your dashboard will unlock automatically after confirmation.':'The payment amount could not be verified. Please contact support before paying again.');window.history.replaceState({},'',window.location.pathname);}},[user,activeOrg?.id]);
 useEffect(()=>{if(user?.role!=='super_admin'){notificationKnownRef.current=null;return;}let alive=true;const poll=async()=>{try{const r=await fetch('/api/enterprise/payments');const x=await readJson(r);if(!r.ok||!alive)return;const pending=(x.payments||[]).filter(p=>p.gateway==='paystack'&&p.status==='verified');setSubscriptionData(v=>({...v,payments:x.payments||v.payments,subscriptions:x.subscriptions||v.subscriptions,plans:x.plans||v.plans,accounts:x.accounts||v.accounts}));const known=notificationKnownRef.current;const seen=known===null?new Set(read('subscription-notification-seen',[])):known;const fresh=pending.filter(p=>!seen.has(p.id));if(fresh.length){const items=fresh.map(p=>({id:p.id,title:p.gateway==='paystack'?'Paystack payment verified':'New subscription request',body:(p.customer_email||'A customer')+(p.gateway==='paystack'?' paid for ':' requested ')+(p.plan_name||'a plan')+' · '+(p.billing_interval||'monthly'),createdAt:p.created_at}));setNotificationItems(v=>[...items,...v].slice(0,30));setNotificationUnread(v=>v+fresh.length);if(typeof window.Notification!=='undefined'&&window.Notification.permission==='granted')fresh.forEach(p=>new window.Notification('New M Nas AgriSphere subscription',{body:(p.customer_email||'A customer')+' requested '+(p.plan_name||'a plan')+' ('+(p.billing_interval||'monthly')+').'}));}pending.forEach(p=>seen.add(p.id));notificationKnownRef.current=seen;localStorage.setItem('mn-poultry-subscription-notification-seen',JSON.stringify([...seen].slice(-500)));}catch(error){console.warn('Subscription notification check failed:',error);}};poll();const timer=window.setInterval(poll,15000);return()=>{alive=false;window.clearInterval(timer);};},[user]);
 const savePaymentAccounts=async e=>{e.preventDefault();setPaymentBusy(true);try{const accounts=[{method:'OPay',accountName:paymentAccountsForm.opayName,accountNumber:paymentAccountsForm.opayNumber},{method:'Moniepoint',accountName:paymentAccountsForm.moniepointName,accountNumber:paymentAccountsForm.moniepointNumber}];const r=await fetch('/api/enterprise/payments',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({accounts})});const x=await readJson(r);if(!r.ok)throw new Error(x.error||'Could not save payment accounts.');M('Manual payment accounts saved.');await loadSubscriptionData();}catch(err){M(err.message);}finally{setPaymentBusy(false);}};
