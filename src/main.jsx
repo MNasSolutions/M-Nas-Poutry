@@ -42,16 +42,18 @@ useEffect(()=>{
    const result=await readJson(response);
    if(!response.ok)throw new Error(result.error||'Automatic payment verification is temporarily unavailable.');
    if(!alive)return;
-   if((result.activatedCount||0)>0){
-    const fresh=await fetch('/api/enterprise/payments?organisationId='+encodeURIComponent(activeOrg.id));
+   // Always refresh authoritative subscription state. The webhook may have
+    // activated the payment before this poll, when activatedCount is zero.
+    const fresh=await fetch('/api/enterprise/payments?organisationId='+encodeURIComponent(activeOrg.id),{cache:'no-store'});
     const data=await readJson(fresh);
     if(fresh.ok&&alive){
-     setSubscriptionData(v=>({...v,plans:data.plans||[],payments:data.payments||[],subscription:data.subscription||null}));
-     T('Plan Dashboard');
-     M('Paystack payment verified. Your subscription is now active and your plan dashboard is unlocked.');
+     setSubscriptionData(v=>({...v,plans:data.plans||[],payments:data.payments||[],subscriptions:data.subscriptions||v.subscriptions,subscription:data.subscription||null}));
+     if((result.activatedCount||0)>0){
+      T('Plan Dashboard');
+      M('Paystack payment verified. Your subscription is now active and your plan dashboard is unlocked.');
+     }
     }
-   }
-  }catch(error){console.warn('Automatic subscription verification:',error);}
+   }catch(error){console.warn('Automatic subscription verification:',error);}
   finally{busy=false;}
  };
  reconcile();
