@@ -20,8 +20,9 @@ async function activateVerifiedPayment(pool,reference,verified,expectedMode){
     if(payment.status==='pending'&&!recordedMode){await client.query('ROLLBACK');return {ignored:true};}
     const expected=Math.round(Number(payment.amount_ngn)*100);
     if(Number(verified.amount)!==expected){if(payment.status==='pending'){await client.query("UPDATE poultry_payments SET status='failed',gateway_response=COALESCE(gateway_response,'{}'::jsonb)||$2::jsonb WHERE id=$1",[payment.id,JSON.stringify({verificationError:'Amount mismatch',receivedAmount:verified.amount})]);await client.query('COMMIT');}else{await client.query('ROLLBACK');}return {amountMismatch:true};}
-    const autoSetting=await client.query("SELECT setting_value FROM poultry_site_settings WHERE setting_key='autoApproveSubscriptions'");
-    const autoApprove=autoSetting.rows[0]?.setting_value!==false;
+    // Paystack success is always auto-approved after server-side verification.
+    // Customer access must never depend on a Super Admin manually activating it.
+    const autoApprove=true;
     if(!autoApprove){
       if(payment.status==='pending')await client.query("UPDATE poultry_payments SET status='verified',verified_at=NOW(),gateway_response=COALESCE(gateway_response,'{}'::jsonb)||$2::jsonb WHERE id=$1",[payment.id,JSON.stringify({verifiedChannel:verified.channel,verifiedAt:verified.paid_at,providerStatus:verified.status,verifiedMode:expectedMode,awaitingAdminActivation:true})]);
       await client.query('COMMIT');
