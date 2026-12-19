@@ -5,7 +5,7 @@ let schemaPromise;
 
 export function db(){
   if(!process.env.POSTGRES_URL)throw new Error('POSTGRES_URL is not configured in Vercel.');
-  if(!pool)pool=new Pool({connectionString:process.env.POSTGRES_URL,ssl:{rejectUnauthorized:false},max:2,idleTimeoutMillis:10000,connectionTimeoutMillis:10000});
+  if(!pool)pool=new Pool({connectionString:process.env.POSTGRES_URL,ssl:{rejectUnauthorized:true},max:2,idleTimeoutMillis:10000,connectionTimeoutMillis:10000});
   return pool;
 }
 
@@ -15,11 +15,11 @@ export async function ensureSchema(){
   const p=db();
   await p.query(`CREATE TABLE IF NOT EXISTS poultry_users(id UUID PRIMARY KEY DEFAULT gen_random_uuid(),email TEXT NOT NULL UNIQUE,password_hash TEXT NOT NULL,role TEXT NOT NULL DEFAULT 'user',created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
   await p.query("ALTER TABLE poultry_users ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE");
+  await p.query(`CREATE TABLE IF NOT EXISTS poultry_auth_rate_limits(bucket_key TEXT PRIMARY KEY,attempts INTEGER NOT NULL DEFAULT 0,window_started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),blocked_until TIMESTAMPTZ)`);
   await p.query("DO $mnas$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='poultry_users_role_check' AND pg_get_constraintdef(oid) LIKE '%super_admin%') THEN ALTER TABLE poultry_users DROP CONSTRAINT IF EXISTS poultry_users_role_check; ALTER TABLE poultry_users ADD CONSTRAINT poultry_users_role_check CHECK (role IN ('super_admin','admin','user')); END IF; END $mnas$;");
   await p.query(`CREATE TABLE IF NOT EXISTS poultry_user_data(user_id UUID PRIMARY KEY REFERENCES poultry_users(id) ON DELETE CASCADE,data JSONB NOT NULL DEFAULT '{}'::jsonb,updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
   await p.query(`CREATE TABLE IF NOT EXISTS poultry_site_settings(setting_key TEXT PRIMARY KEY,setting_value JSONB NOT NULL,updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
-  // Seed the owner's supplied Moniepoint receiving account once; later Super Admin edits are preserved.
-  await p.query(`INSERT INTO poultry_site_settings(setting_key,setting_value) VALUES('manualPaymentAccounts','[{"method":"Moniepoint","accountName":"MUHAMMAD SAAD AHMAD","accountNumber":"7069036157"}]'::jsonb) ON CONFLICT(setting_key) DO UPDATE SET setting_value=CASE WHEN EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(poultry_site_settings.setting_value)='array' THEN poultry_site_settings.setting_value ELSE '[]'::jsonb END) a WHERE lower(a->>'method')='moniepoint') THEN poultry_site_settings.setting_value ELSE (CASE WHEN jsonb_typeof(poultry_site_settings.setting_value)='array' THEN poultry_site_settings.setting_value ELSE '[]'::jsonb END) || EXCLUDED.setting_value END,updated_at=NOW()`);
+  // Manual bank-transfer gateways are disabled; no receiving account details are seeded in application code.
 
   // Additive enterprise foundation. Existing user records are intentionally not migrated or modified here.
   await p.query(`CREATE TABLE IF NOT EXISTS poultry_organisations(
@@ -175,6 +175,19 @@ export async function ensureSchema(){
   await p.query(`CREATE INDEX IF NOT EXISTS poultry_payments_org_created_idx
     ON poultry_payments(organisation_id,created_at DESC)`);
 
+  await p.query(`CREATE TABLE IF NOT EXISTS poultry_subscription_notifications(
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    payment_id UUID NOT NULL UNIQUE REFERENCES poultry_payments(id) ON DELETE CASCADE,
+    customer_email TEXT NOT NULL DEFAULT '',
+    organisation_name TEXT NOT NULL DEFAULT '',
+    plan_name TEXT NOT NULL DEFAULT '',
+    amount_ngn NUMERIC(12,2) NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    read_at TIMESTAMPTZ
+  )`);
+  await p.query(`CREATE INDEX IF NOT EXISTS poultry_subscription_notifications_created_idx
+    ON poultry_subscription_notifications(created_at DESC)`);
+
   await p.query(`CREATE TABLE IF NOT EXISTS poultry_farm_data(
     farm_id UUID PRIMARY KEY REFERENCES poultry_farms(id) ON DELETE CASCADE,
     organisation_id UUID NOT NULL REFERENCES poultry_organisations(id) ON DELETE CASCADE,
@@ -238,8 +251,7 @@ export async function ensureSchema(){
   await p.query(`CREATE INDEX IF NOT EXISTS poultry_audit_org_created_idx
     ON poultry_audit_logs(organisation_id,created_at DESC)`);
 
-  const owner=String(process.env.SUPER_ADMIN_EMAIL||'').trim().toLowerCase();
-  if(owner)await p.query("UPDATE poultry_users SET role='super_admin' WHERE lower(email)=$1",[owner]);
+  // Super Admin privileges are assigned only through an already-authorized account workflow.
 
   // Idempotent metadata backfill: one initial organisation and default farm per existing account.
   // The legacy poultry_user_data JSONB payload is read only and remains untouched.

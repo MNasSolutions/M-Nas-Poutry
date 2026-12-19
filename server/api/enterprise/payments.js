@@ -20,7 +20,7 @@ export default async function handler(req,res){
    const setting=await pool.query("SELECT setting_value FROM poultry_site_settings WHERE setting_key='manualPaymentAccounts'");
    const accounts=[];
    if(user.role==='super_admin'){
-    const [payments,plans,subscriptions,autoSetting,revenue]=await Promise.all([
+    const [payments,plans,subscriptions,autoSetting,revenue,notifications]=await Promise.all([
      pool.query(`SELECT pay.*,s.billing_interval,o.name AS organisation_name,u.email AS customer_email,p.name AS plan_name
       FROM poultry_payments pay JOIN poultry_organisations o ON o.id=pay.organisation_id
       LEFT JOIN poultry_users u ON u.id=o.created_by
@@ -31,9 +31,10 @@ export default async function handler(req,res){
      pool.query("SELECT id,code,name,monthly_price_ngn,discount_price_ngn,discount_label,max_items,max_warehouses,features FROM poultry_inventory_plans WHERE is_active=TRUE ORDER BY sort_order,monthly_price_ngn"),
      pool.query(`SELECT s.id,s.status,s.billing_interval,s.monthly_price_ngn,s.starts_at,s.current_period_ends_at,s.created_at,EXISTS(SELECT 1 FROM poultry_payments vp WHERE vp.subscription_id=s.id AND vp.gateway='paystack' AND vp.status='verified') AS has_verified_payment,o.id AS organisation_id,o.name AS organisation_name,u.email AS customer_email,p.name AS plan_name FROM poultry_subscriptions s JOIN poultry_organisations o ON o.id=s.organisation_id LEFT JOIN poultry_users u ON u.id=o.created_by LEFT JOIN poultry_inventory_plans p ON p.id=s.plan_id ORDER BY s.created_at DESC LIMIT 300`),
      pool.query("SELECT setting_value FROM poultry_site_settings WHERE setting_key='autoApproveSubscriptions'"),
-     pool.query("SELECT COALESCE(SUM(amount_ngn),0) AS total_revenue,COUNT(*)::int AS successful_payments,COALESCE(SUM(amount_ngn) FILTER (WHERE verified_at >= date_trunc('month',NOW())),0) AS this_month FROM poultry_payments WHERE status='verified' AND gateway<>'demo'")
+     pool.query("SELECT COALESCE(SUM(amount_ngn),0) AS total_revenue,COUNT(*)::int AS successful_payments,COALESCE(SUM(amount_ngn) FILTER (WHERE verified_at >= date_trunc('month',NOW())),0) AS this_month FROM poultry_payments WHERE status='verified' AND gateway<>'demo'"),
+      pool.query("SELECT id,customer_email,organisation_name,plan_name,amount_ngn,created_at,read_at FROM poultry_subscription_notifications ORDER BY created_at DESC LIMIT 100")
     ]);
-    return res.status(200).json({accounts,payments:payments.rows,plans:plans.rows,subscriptions:subscriptions.rows,autoApproveSubscriptions:true,revenue:revenue.rows[0]});
+    return res.status(200).json({accounts,payments:payments.rows,plans:plans.rows,subscriptions:subscriptions.rows,notifications:notifications.rows,notificationUnread:notifications.rows.filter(n=>!n.read_at).length,autoApproveSubscriptions:true,revenue:revenue.rows[0]});
    }
    const orgId=textValue(req.query?.organisationId,80);
    const membership=await pool.query("SELECT role FROM poultry_organisation_members WHERE organisation_id=$1 AND user_id=$2",[orgId,user.id]);
@@ -50,6 +51,10 @@ export default async function handler(req,res){
   if(req.method==='PUT'||req.method==='POST')return sendError(res,410,'Manual OPay and Moniepoint subscription payments have been disabled. Please use Paystack checkout.');
   if(req.method==='PATCH'){
    if(user.role!=='super_admin')return sendError(res,403,'Only the Super Admin can review subscription payments.');
+   if(req.body?.action==='mark_notifications_read'){
+    await pool.query("UPDATE poultry_subscription_notifications SET read_at=NOW() WHERE read_at IS NULL");
+    return res.status(200).json({ok:true});
+   }
    if(req.body?.action==='auto_approve_subscriptions'){
     // Automatic approval is mandatory for Paystack-verified successful payments.
     // Ignore attempts to disable it; the payment verifier independently confirms success.

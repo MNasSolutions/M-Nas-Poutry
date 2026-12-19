@@ -1040,7 +1040,7 @@ body.dark-mode .panel input,body.dark-mode .panel select,body.dark-mode .panel t
 .notification-button{position:relative;width:46px;height:44px;border:1px solid var(--line,#e4e8e1);border-radius:13px;background:var(--panel,#fff);color:var(--text,#253025);cursor:pointer;display:grid;place-items:center;font-size:18px}
 .notification-button>i{position:absolute;top:-6px;right:-6px;min-width:19px;height:19px;padding:0 5px;border-radius:99px;background:#e98b2c;color:#1e241d;font-size:10px;font-style:normal;font-weight:900;display:grid;place-items:center}
 .notification-bell{font-size:17px}
-.notification-popover{position:absolute;right:0;top:52px;width:min(360px,calc(100vw - 28px));max-height:430px;overflow:auto;background:var(--panel,#fff);border:1px solid var(--line,#e3e8df);border-radius:16px;box-shadow:0 18px 55px #17201725;padding:10px}
+.notification-popover{position:fixed;right:14px;top:76px;width:min(360px,calc(100vw - 28px));max-height:430px;overflow:auto;background:var(--panel,#fff);border:1px solid var(--line,#e3e8df);border-radius:16px;box-shadow:0 18px 55px #17201725;padding:10px}
 .notification-popover-head{display:flex;align-items:center;justify-content:space-between;padding:8px 9px 12px}
 .notification-popover-head b{font:800 14px Manrope}
 .notification-popover-head button{border:0;background:transparent;color:#b46a22;font-weight:800;cursor:pointer}
