@@ -103,6 +103,30 @@ export default async function handler(req,res){
     if(req.method==='POST'){
       const user=await getSession(req);
       if(!user)return sendError(res,401,'Please sign in.');
+      if(req.body?.action==='reconcile_reference'){
+        if(user.role!=='super_admin')return sendError(res,403,'Only the Super Admin can reconcile a payment reference.');
+        const reference=text(req.body?.reference);
+        if(!/^MNP-[A-F0-9]{32}$/i.test(reference))return sendError(res,400,'Enter a valid M Nas Paystack reference.');
+        const record=await pool.query("SELECT id,organisation_id,subscription_id,status,amount_ngn,gateway_response FROM poultry_payments WHERE payment_reference=$1 AND gateway='paystack'",[reference]);
+        if(!record.rowCount)return sendError(res,404,'No Paystack payment record was found for this reference.');
+        const payment=record.rows[0];
+        const sub=await pool.query("SELECT id,status,starts_at,current_period_ends_at,organisation_id FROM poultry_subscriptions WHERE id=$1",[payment.subscription_id]);
+        const recordedMode=payment.gateway_response?.mode||payment.gateway_response?.verifiedMode;
+        let verified=null,verifiedMode=null,lastError=null;
+        const modes=['live','test'].filter(candidate=>!recordedMode||candidate===recordedMode);
+        for(const candidate of modes){
+          try{
+            const data=await verifyWithPaystack(reference,candidate);
+            if(data.reference===reference&&data.domain===candidate){verified=data;verifiedMode=candidate;break;}
+            lastError='Paystack returned a transaction with a different reference or payment mode.';
+          }catch(error){lastError=error.message;}
+        }
+        if(!verified)return json(res,200,{ok:false,reference,paymentStatus:payment.status,subscriptionStatus:sub.rows[0]?.status||'missing',recordedMode:recordedMode||null,verificationError:lastError||'Paystack did not confirm this transaction.'});
+        const outcome=await activateVerifiedPayment(pool,reference,verified,verifiedMode);
+        const refreshed=await pool.query("SELECT status,starts_at,current_period_ends_at FROM poultry_subscriptions WHERE id=$1",[payment.subscription_id]);
+        const paymentRefreshed=await pool.query("SELECT status FROM poultry_payments WHERE id=$1",[payment.id]);
+        return json(res,200,{ok:!!refreshed.rows[0]&&refreshed.rows[0].status==='active',reference,verified:true,verifiedMode,providerStatus:verified.status,providerCurrency:verified.currency,providerAmount:verified.amount,expectedAmount:Number(payment.amount_ngn)*100,paymentStatus:paymentRefreshed.rows[0]?.status||'missing',subscriptionStatus:refreshed.rows[0]?.status||'missing',startsAt:refreshed.rows[0]?.starts_at||null,validUntil:refreshed.rows[0]?.current_period_ends_at||null,activationOutcome:outcome});
+      }
       if(req.body?.action==='sync_pending'){
         const orgId=text(req.body?.organisationId);
         if(!orgId)return sendError(res,400,'Your organisation workspace is missing.');
