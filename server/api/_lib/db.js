@@ -238,8 +238,7 @@ export async function ensureSchema(){
   await p.query(`CREATE INDEX IF NOT EXISTS poultry_audit_org_created_idx
     ON poultry_audit_logs(organisation_id,created_at DESC)`);
 
-  const owner=String(process.env.SUPER_ADMIN_EMAIL||'').trim().toLowerCase();
-  if(owner)await p.query("UPDATE poultry_users SET role='super_admin' WHERE lower(email)=$1",[owner]);
+  // Super Admin privileges are assigned only through an already-authorized account workflow.
 
   // Idempotent metadata backfill: one initial organisation and default farm per existing account.
   // The legacy poultry_user_data JSONB payload is read only and remains untouched.
