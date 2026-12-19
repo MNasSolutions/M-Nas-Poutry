@@ -29,6 +29,25 @@ async function activateVerifiedPayment(pool,reference,verified,expectedMode){
   }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
 }
 
+
+async function markUnpaidPayment(pool,reference,verified){
+  const status=String(verified?.status||'').toLowerCase();
+  if(!['failed','abandoned','timeout','reversed'].includes(status))return false;
+  const client=await pool.connect();
+  try{
+    await client.query('BEGIN');
+    const found=await client.query("SELECT id,subscription_id,status FROM poultry_payments WHERE payment_reference=$1 AND gateway='paystack' FOR UPDATE",[reference]);
+    if(!found.rowCount){await client.query('ROLLBACK');return false;}
+    const payment=found.rows[0];
+    if(payment.status==='pending'){
+      await client.query("UPDATE poultry_payments SET status='failed',gateway_response=COALESCE(gateway_response,'{}'::jsonb)||$2::jsonb WHERE id=$1",[payment.id,JSON.stringify({verificationStatus:status,verificationMessage:verified.gateway_response||verified.message||null,closedAfterVerification:true})]);
+      await client.query("UPDATE poultry_subscriptions SET status='cancelled',updated_at=NOW() WHERE id=$1 AND status='pending'",[payment.subscription_id]);
+    }
+    await client.query('COMMIT');
+    return true;
+  }catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
+}
+
 function secretForMode(mode){
   const key=mode==='live'?'PAYSTACK_LIVE_SECRET_KEY':'PAYSTACK_TEST_SECRET_KEY';
   const legacy=process.env.PAYSTACK_SECRET_KEY||'';
@@ -161,6 +180,8 @@ export default async function handler(req,res){
           }catch(error){lastError=error.message;}
         }
         if(!verified)return json(res,200,{ok:false,reference,paymentStatus:payment.status,subscriptionStatus:sub.rows[0]?.status||'missing',recordedMode:recordedMode||null,verificationError:lastError||'Paystack did not confirm this transaction.'});
+        if(await markUnpaidPayment(pool,reference,verified))return json(res,200,{ok:false,reference,verified:true,providerStatus:verified.status,paymentStatus:'failed',subscriptionStatus:'cancelled',message:'Payment was not completed. Subscription access was not granted.'});
+        if(await markUnpaidPayment(pool,reference,verified))return json(res,200,{ok:false,reference,verified:true,providerStatus:verified.status,paymentStatus:'failed',subscriptionStatus:'cancelled',message:'Payment was not completed. Subscription access was not granted.'});
         const outcome=await activateVerifiedPayment(pool,reference,verified,verifiedMode);
         const refreshed=await pool.query("SELECT status,starts_at,current_period_ends_at FROM poultry_subscriptions WHERE id=$1",[payment.subscription_id]);
         const paymentRefreshed=await pool.query("SELECT status FROM poultry_payments WHERE id=$1",[payment.id]);
@@ -199,6 +220,7 @@ export default async function handler(req,res){
           for(const mode of modes){
             try{
               const result=await verifyWithPaystack(item.payment_reference,mode);
+              if(result.domain===mode&&await markUnpaidPayment(pool,item.payment_reference,result))break;
               if(result.status==='success'&&result.domain===mode){
                 verifiedCount++;
                 const outcome=await activateVerifiedPayment(pool,item.payment_reference,result,mode);
