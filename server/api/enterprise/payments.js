@@ -18,7 +18,7 @@ export default async function handler(req,res){
   await pool.query("UPDATE poultry_subscriptions SET status='expired',updated_at=NOW() WHERE status='active' AND current_period_ends_at IS NOT NULL AND current_period_ends_at<=NOW()");
   if(req.method==='GET'){
    const setting=await pool.query("SELECT setting_value FROM poultry_site_settings WHERE setting_key='manualPaymentAccounts'");
-   const accounts=setting.rows[0]?.setting_value||[];
+   const accounts=[];
    if(user.role==='super_admin'){
     const [payments,plans,subscriptions,autoSetting,revenue]=await Promise.all([
      pool.query(`SELECT pay.*,s.billing_interval,o.name AS organisation_name,u.email AS customer_email,p.name AS plan_name
@@ -26,6 +26,7 @@ export default async function handler(req,res){
       LEFT JOIN poultry_users u ON u.id=o.created_by
       LEFT JOIN poultry_subscriptions s ON s.id=pay.subscription_id
       LEFT JOIN poultry_inventory_plans p ON p.id=s.plan_id
+      WHERE pay.gateway='paystack'
       ORDER BY pay.created_at DESC LIMIT 300`),
      pool.query("SELECT id,code,name,monthly_price_ngn,discount_price_ngn,discount_label,max_items,max_warehouses,features FROM poultry_inventory_plans WHERE is_active=TRUE ORDER BY sort_order,monthly_price_ngn"),
      pool.query(`SELECT s.id,s.status,s.billing_interval,s.monthly_price_ngn,s.starts_at,s.current_period_ends_at,s.created_at,o.id AS organisation_id,o.name AS organisation_name,u.email AS customer_email,p.name AS plan_name FROM poultry_subscriptions s JOIN poultry_organisations o ON o.id=s.organisation_id LEFT JOIN poultry_users u ON u.id=o.created_by LEFT JOIN poultry_inventory_plans p ON p.id=s.plan_id ORDER BY s.created_at DESC LIMIT 300`),
@@ -40,29 +41,13 @@ export default async function handler(req,res){
    const [plans,subscription,payments]=await Promise.all([
     pool.query("SELECT id,code,name,monthly_price_ngn,discount_price_ngn,discount_label,max_items,max_warehouses,features FROM poultry_inventory_plans WHERE is_active=TRUE ORDER BY sort_order,monthly_price_ngn"),
     pool.query(`SELECT s.*,p.name AS plan_name,p.code AS plan_code FROM poultry_subscriptions s JOIN poultry_inventory_plans p ON p.id=s.plan_id WHERE s.organisation_id=$1 AND NOT EXISTS (SELECT 1 FROM poultry_payments pay WHERE pay.subscription_id=s.id AND pay.gateway='demo') ORDER BY CASE WHEN s.status='active' THEN 0 WHEN s.status='pending' THEN 1 ELSE 2 END,s.created_at DESC LIMIT 1`,[orgId]),
-    pool.query("SELECT id,subscription_id,gateway,payment_reference,amount_ngn,status,created_at,verified_at FROM poultry_payments WHERE organisation_id=$1 AND gateway IN ('manual_opay','manual_moniepoint','paystack') ORDER BY created_at DESC LIMIT 30",[orgId])
+    pool.query("SELECT id,subscription_id,gateway,payment_reference,amount_ngn,status,created_at,verified_at FROM poultry_payments WHERE organisation_id=$1 AND gateway='paystack' ORDER BY created_at DESC LIMIT 30",[orgId])
    ]);
    const currentSubscription=subscription.rows[0]||null;
    const customerPlans=currentSubscription?.status==='active'?plans.rows.filter(plan=>plan.id===currentSubscription.plan_id):plans.rows;
    return res.status(200).json({accounts,plans:customerPlans,subscription:currentSubscription,payments:payments.rows,role:membership.rows[0].role});
   }
-  if(req.method==='PUT'){
-   if(user.role!=='super_admin')return sendError(res,403,'Only the Super Admin can change payment account details.');
-   const incoming=Array.isArray(req.body?.accounts)?req.body.accounts:[];
-   const accounts=incoming.map(a=>({method:textValue(a.method,30),accountName:textValue(a.accountName,100),accountNumber:textValue(a.accountNumber,30)}))
-    .filter(a=>['OPay','Moniepoint'].includes(a.method));
-   if(accounts.some(a=>a.accountName.length<2||a.accountNumber.replace(/\D/g,'').length<10))return sendError(res,400,'Enter a valid account name and account number for each payment method.');
-   await pool.query("INSERT INTO poultry_site_settings(setting_key,setting_value) VALUES('manualPaymentAccounts',$1::jsonb) ON CONFLICT(setting_key) DO UPDATE SET setting_value=EXCLUDED.setting_value,updated_at=NOW()",[JSON.stringify(accounts)]);
-   return res.status(200).json({ok:true,accounts});
-  }
-  if(req.method==='POST'){
-   const orgId=textValue(req.body?.organisationId,80),planId=textValue(req.body?.planId,80);
-   const gateway=textValue(req.body?.gateway,30),reference=textValue(req.body?.paymentReference,120);
-   const billingInterval=textValue(req.body?.billingInterval,20)||'monthly';
-   if(!['weekly','monthly','yearly'].includes(billingInterval))return sendError(res,400,'Choose weekly, monthly or yearly billing.');
-   const senderName=textValue(req.body?.senderName,100);
-   if(!['opay','moniepoint'].includes(gateway))return sendError(res,400,'Customers can pay only by OPay or Moniepoint transfer.');
-   if(reference.length<5||senderName.length<2)return sendError(res,400,'Enter the transfer sender name and transaction reference.');
+  if(req.method==='PUT'||req.method==='POST')return sendError(res,410,'Manual OPay and Moniepoint subscription payments have been disabled. Please use Paystack checkout.');
    const membership=await pool.query("SELECT role FROM poultry_organisation_members WHERE organisation_id=$1 AND user_id=$2",[orgId,user.id]);
    if(!membership.rowCount||!['owner','admin'].includes(membership.rows[0].role))return sendError(res,403,'Only organisation owners or administrators can submit subscription payments.');
    const plan=await pool.query("SELECT * FROM poultry_inventory_plans WHERE id=$1 AND is_active=TRUE",[planId]);
