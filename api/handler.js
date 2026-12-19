@@ -62,10 +62,28 @@ function resolveRoute(req) {
 
 async function readApiRequestBody(req) {
   if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) return;
+  const maxBytes = 5 * 1024 * 1024;
   const chunks = [];
+  let totalBytes = 0;
+  let oversized = false;
   await new Promise((resolve, reject) => {
-    req.on('data', chunk => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)));
-    req.on('end', resolve);
+    req.on('data', chunk => {
+      const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      totalBytes += buffer.length;
+      if (totalBytes > maxBytes) {
+        oversized = true;
+        chunks.length = 0;
+        return;
+      }
+      if (!oversized) chunks.push(buffer);
+    });
+    req.on('end', () => {
+      if (oversized) {
+        const error = new Error('Request body exceeds the 5 MB limit.');
+        error.statusCode = 413;
+        reject(error);
+      } else resolve();
+    });
     req.on('error', reject);
   });
   const raw = Buffer.concat(chunks);
@@ -78,7 +96,9 @@ async function readApiRequestBody(req) {
   } else if (contentType.includes('application/x-www-form-urlencoded')) {
     req.body = Object.fromEntries(new URLSearchParams(raw.toString('utf8')));
   } else {
-    req.body = raw;
+    const error = new Error('Unsupported request content type.');
+    error.statusCode = 415;
+    throw error;
   }
 }
 
@@ -90,6 +110,27 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: 'Invalid API route path.' });
   }
   const target = routes[key];
+  res.setHeader('Cache-Control', 'no-store, max-age=0');
+  const isMutation = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method);
+  const isPaystackWebhook = key === 'enterprise/paystack' && req.query?.action === 'webhook';
+  if (isMutation && !isPaystackWebhook) {
+    const origin = String(req.headers?.origin || '');
+    const host = String(req.headers?.host || '').toLowerCase();
+    if (origin) {
+      try {
+        const parsedOrigin = new URL(origin);
+        const secureOrigin = parsedOrigin.protocol === 'https:' ||
+          (parsedOrigin.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(parsedOrigin.hostname));
+        if (!secureOrigin || parsedOrigin.host.toLowerCase() !== host) {
+          return res.status(403).json({ error: 'Cross-origin request blocked.' });
+        }
+      } catch {
+        return res.status(403).json({ error: 'Invalid request origin.' });
+      }
+    } else if (String(req.headers?.['sec-fetch-site'] || '').toLowerCase() === 'cross-site') {
+      return res.status(403).json({ error: 'Cross-site request blocked.' });
+    }
+  }
   if (!target) {
     console.warn('Unmatched API route:', { key, url: req.url, queryPath: req.query?.path });
     return res.status(404).json({ error: 'API route not found.', route: key || null });
@@ -98,7 +139,7 @@ export default async function handler(req, res) {
     await readApiRequestBody(req);
   } catch (error) {
     console.error('Could not read API request body:', error);
-    return res.status(400).json({ error: 'Invalid or unreadable request body.' });
+    return res.status(error.statusCode || 400).json({ error: error.statusCode === 413 ? error.message : 'Invalid or unreadable request body.' });
   }
   try {
     return await target(req, res);
