@@ -20,7 +20,7 @@ async function activateVerifiedPayment(pool,reference,verified,expectedMode){
     const expected=Math.round(Number(payment.amount_ngn)*100);
     if(Number(verified.amount)!==expected){if(payment.status==='pending'){await client.query("UPDATE poultry_payments SET status='failed',gateway_response=COALESCE(gateway_response,'{}'::jsonb)||$2::jsonb WHERE id=$1",[payment.id,JSON.stringify({verificationError:'Amount mismatch',receivedAmount:verified.amount})]);await client.query('COMMIT');}else{await client.query('ROLLBACK');}return {amountMismatch:true};}
     // Paystack success is always auto-approved after server-side verification.
-    const activated=await client.query(`UPDATE poultry_subscriptions SET status='active',starts_at=COALESCE(starts_at,NOW()),current_period_ends_at=CASE WHEN current_period_ends_at IS NULL OR current_period_ends_at<=NOW() THEN ${periodEndSql} ELSE current_period_ends_at END,next_billing_at=CASE WHEN next_billing_at IS NULL OR next_billing_at<=NOW() THEN ${periodEndSql} ELSE next_billing_at END,updated_at=NOW() WHERE id=$1 AND organisation_id=$2 AND status IN ('pending','active') RETURNING id`,[payment.subscription_id,payment.organisation_id]);
+    const activated=await client.query(`UPDATE poultry_subscriptions SET status='active',starts_at=COALESCE(starts_at,NOW()),current_period_ends_at=CASE WHEN current_period_ends_at IS NULL OR current_period_ends_at<=NOW() THEN ${periodEndSql} ELSE current_period_ends_at END,next_billing_at=CASE WHEN next_billing_at IS NULL OR next_billing_at<=NOW() THEN ${periodEndSql} ELSE next_billing_at END,updated_at=NOW() WHERE id=$1 AND organisation_id=$2 AND status IN ('pending','active','cancelled') RETURNING id`,[payment.subscription_id,payment.organisation_id]);
     if(!activated.rowCount){await client.query('ROLLBACK');return {ignored:true};}
     if(payment.status==='pending')await client.query("UPDATE poultry_payments SET status='verified',verified_at=NOW(),gateway_response=COALESCE(gateway_response,'{}'::jsonb)||$2::jsonb WHERE id=$1",[payment.id,JSON.stringify({verifiedChannel:verified.channel,verifiedAt:verified.paid_at,providerStatus:verified.status,verifiedMode:expectedMode})]);
     await client.query("UPDATE poultry_subscriptions SET status='cancelled',updated_at=NOW() WHERE organisation_id=$1 AND status='active' AND id<>$2",[payment.organisation_id,payment.subscription_id]);
@@ -126,6 +126,26 @@ export default async function handler(req,res){
         const refreshed=await pool.query("SELECT status,starts_at,current_period_ends_at FROM poultry_subscriptions WHERE id=$1",[payment.subscription_id]);
         const paymentRefreshed=await pool.query("SELECT status FROM poultry_payments WHERE id=$1",[payment.id]);
         return json(res,200,{ok:!!refreshed.rows[0]&&refreshed.rows[0].status==='active',reference,verified:true,verifiedMode,providerStatus:verified.status,providerCurrency:verified.currency,providerAmount:verified.amount,expectedAmount:Number(payment.amount_ngn)*100,paymentStatus:paymentRefreshed.rows[0]?.status||'missing',subscriptionStatus:refreshed.rows[0]?.status||'missing',startsAt:refreshed.rows[0]?.starts_at||null,validUntil:refreshed.rows[0]?.current_period_ends_at||null,activationOutcome:outcome});
+      }
+      if(req.body?.action==='reconcile_reference'){
+        if(user.role!=='super_admin')return sendError(res,403,'Only the Super Admin can reconcile a payment reference.');
+        const reference=text(req.body?.reference);
+        if(!/^MNP-[A-F0-9]{32}$/i.test(reference))return sendError(res,400,'Enter a valid M Nas Paystack reference.');
+        const record=await pool.query("SELECT id,organisation_id,subscription_id,status,amount_ngn,gateway_response FROM poultry_payments WHERE payment_reference=$1 AND gateway='paystack'",[reference]);
+        if(!record.rowCount)return sendError(res,404,'No Paystack payment record was found for this reference.');
+        const payment=record.rows[0],recordedMode=payment.gateway_response?.mode||payment.gateway_response?.verifiedMode;
+        let verified=null,verifiedMode=null,lastError=null;
+        for(const candidate of (recordedMode?[recordedMode]:['live','test'])){
+          try{const data=await verifyWithPaystack(reference,candidate);if(data.reference===reference&&data.domain===candidate){verified=data;verifiedMode=candidate;break;}lastError='Paystack reference or mode did not match.';}
+          catch(error){lastError=error.message;}
+        }
+        if(!verified)return json(res,200,{ok:false,reference,paymentStatus:payment.status,verificationError:lastError||'Paystack did not confirm this transaction.'});
+        const outcome=await activateVerifiedPayment(pool,reference,verified,verifiedMode);
+        const [sub,pay]=await Promise.all([
+          pool.query("SELECT status,starts_at,current_period_ends_at FROM poultry_subscriptions WHERE id=$1",[payment.subscription_id]),
+          pool.query("SELECT status FROM poultry_payments WHERE id=$1",[payment.id])
+        ]);
+        return json(res,200,{ok:sub.rows[0]?.status==='active',reference,verified:true,verifiedMode,providerStatus:verified.status,providerCurrency:verified.currency,providerAmount:verified.amount,expectedAmount:Number(payment.amount_ngn)*100,paymentStatus:pay.rows[0]?.status||'missing',subscriptionStatus:sub.rows[0]?.status||'missing',startsAt:sub.rows[0]?.starts_at||null,validUntil:sub.rows[0]?.current_period_ends_at||null,activationOutcome:outcome});
       }
       if(req.body?.action==='sync_pending'){
         const orgId=text(req.body?.organisationId);
