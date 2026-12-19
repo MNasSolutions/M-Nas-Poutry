@@ -110,6 +110,29 @@ export default async function handler(req,res){
     if(req.method==='POST'){
       const user=await getSession(req);
       if(!user)return sendError(res,401,'Please sign in.');
+      if(req.body?.action==='sync_pending'){
+        const orgId=text(req.body?.organisationId);
+        if(!orgId)return sendError(res,400,'Your organisation workspace is missing.');
+        const member=await pool.query("SELECT 1 FROM poultry_organisation_members WHERE organisation_id=$1 AND user_id=$2",[orgId,user.id]);
+        if(!member.rowCount)return sendError(res,403,'You are not a member of this organisation.');
+        const pendingPayments=await pool.query("SELECT payment_reference,gateway_response FROM poultry_payments WHERE organisation_id=$1 AND gateway='paystack' AND status IN ('pending','verified') AND payment_reference IS NOT NULL ORDER BY created_at DESC LIMIT 10",[orgId]);
+        let verifiedCount=0,activatedCount=0;
+        for(const item of pendingPayments.rows){
+          const mode=item.gateway_response?.mode||item.gateway_response?.verifiedMode;
+          if(!['test','live'].includes(mode))continue;
+          try{
+            const result=await verifyWithPaystack(item.payment_reference,mode);
+            if(result.status==='success'){
+              verifiedCount++;
+              const outcome=await activateVerifiedPayment(pool,item.payment_reference,result,mode);
+              if(outcome.activated)activatedCount++;
+            }
+          }catch(error){
+            console.warn('Paystack pending-payment reconciliation failed:',item.payment_reference,error.message);
+          }
+        }
+        return json(res,200,{ok:true,checked:pendingPayments.rowCount,verifiedCount,activatedCount});
+      }
       const orgId=text(req.body?.organisationId),planId=text(req.body?.planId),interval=text(req.body?.billingInterval)||'monthly';
       if(!['weekly','monthly','yearly'].includes(interval))return sendError(res,400,'Choose a valid billing period.');
       if(!orgId||!planId)return sendError(res,400,'Choose your organisation and subscription plan.');
