@@ -171,6 +171,34 @@ export default async function handler(req,res){
     if(req.method==='POST'){
       const user=await getSession(req);
       if(!user)return sendError(res,401,'Please sign in.');
+      if(req.body?.action==='sync_all_pending'){
+        if(user.role!=='super_admin')return sendError(res,403,'Only the Super Admin can reconcile all customer payments.');
+        const pendingPayments=await pool.query("SELECT payment_reference,gateway_response FROM poultry_payments WHERE gateway='paystack' AND status='pending' AND payment_reference IS NOT NULL ORDER BY created_at DESC LIMIT 10");
+        let checked=0,verifiedCount=0,activatedCount=0,failedCount=0;
+        for(const item of pendingPayments.rows){
+          checked++;
+          const reference=text(item.payment_reference);
+          if(!/^MNP-[A-F0-9]{32}$/i.test(reference))continue;
+          const recordedMode=item.gateway_response?.mode||item.gateway_response?.verifiedMode;
+          const modes=['live','test'].filter(mode=>!recordedMode||mode===recordedMode);
+          for(const mode of modes){
+            try{
+              const result=await verifyWithPaystack(reference,mode);
+              if(result.reference!==reference||result.domain!==mode)continue;
+              if(await markUnpaidPayment(pool,reference,result)){failedCount++;break;}
+              if(result.status==='success'){
+                verifiedCount++;
+                const outcome=await activateVerifiedPayment(pool,reference,result,mode);
+                if(outcome.activated||outcome.alreadyProcessed)activatedCount++;
+              }
+              break;
+            }catch(error){
+              console.warn('Super Admin Paystack auto-verification failed:',reference,mode,error.message);
+            }
+          }
+        }
+        return json(res,200,{ok:true,checked,verifiedCount,activatedCount,failedCount});
+      }
       if(req.body?.action==='reconcile_reference'){
         if(user.role!=='super_admin')return sendError(res,403,'Only the Super Admin can reconcile a payment reference.');
         const reference=text(req.body?.reference);
