@@ -56,6 +56,35 @@ export default async function handler(req,res){
     await pool.query("INSERT INTO poultry_site_settings(setting_key,setting_value) VALUES('autoApproveSubscriptions','true'::jsonb) ON CONFLICT(setting_key) DO UPDATE SET setting_value='true'::jsonb,updated_at=NOW()");
     return res.status(200).json({ok:true,autoApproveSubscriptions:true,activatedCount:0});
    }
+   if(req.body?.action==='subscription_reset'){
+    const subscriptionId=textValue(req.body?.subscriptionId,80);
+    if(!subscriptionId)return sendError(res,400,'Choose a customer subscription to reset.');
+    const client=await pool.connect();
+    try{
+     await client.query('BEGIN');
+     const found=await client.query('SELECT id,organisation_id FROM poultry_subscriptions WHERE id=$1 FOR UPDATE',[subscriptionId]);
+     if(!found.rowCount){await client.query('ROLLBACK');return sendError(res,404,'Customer subscription not found.');}
+     const paid=await client.query("SELECT 1 FROM poultry_payments WHERE subscription_id=$1 AND gateway='paystack' AND status='verified' LIMIT 1",[subscriptionId]);
+     if(paid.rowCount){await client.query('ROLLBACK');return sendError(res,409,'This subscription has a verified Paystack payment. Its paid access cannot be reset while keeping the payment record. Use Delete access if you intentionally want to remove the subscription access.');}
+     const changed=await client.query("UPDATE poultry_subscriptions SET status='pending',starts_at=NULL,current_period_ends_at=NULL,next_billing_at=NULL,updated_at=NOW() WHERE id=$1 RETURNING id,status,starts_at,current_period_ends_at",[subscriptionId]);
+     await client.query('COMMIT');
+     return res.status(200).json({ok:true,subscription:changed.rows[0]});
+    }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
+   }
+   if(req.body?.action==='subscription_delete'){
+    const subscriptionId=textValue(req.body?.subscriptionId,80);
+    if(!subscriptionId)return sendError(res,400,'Choose a customer subscription to delete.');
+    const client=await pool.connect();
+    try{
+     await client.query('BEGIN');
+     const found=await client.query('SELECT id FROM poultry_subscriptions WHERE id=$1 FOR UPDATE',[subscriptionId]);
+     if(!found.rowCount){await client.query('ROLLBACK');return sendError(res,404,'Customer subscription not found.');}
+     // Keep payment/audit history; the FK sets its subscription_id to NULL.
+     await client.query('DELETE FROM poultry_subscriptions WHERE id=$1',[subscriptionId]);
+     await client.query('COMMIT');
+     return res.status(200).json({ok:true,deleted:true});
+    }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
+   }
    if(req.body?.action==='subscription_status'){
     const subscriptionId=textValue(req.body?.subscriptionId,80),status=textValue(req.body?.status,20);
     if(!subscriptionId||!['active','suspended'].includes(status))return sendError(res,400,'Choose a subscription and set it to active or suspended.');
