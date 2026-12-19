@@ -91,9 +91,11 @@ export default async function handler(req,res){
       if(!user)return sendError(res,401,'Please sign in.');
       if(user.role!=='super_admin')return sendError(res,403,'Only the Super Admin can view payment mode settings.');
       const mode=await currentMode(pool);
-      const testConfigured=!!(process.env.PAYSTACK_TEST_SECRET_KEY||((process.env.PAYSTACK_SECRET_KEY||'').startsWith('sk_test_')));
-      const liveConfigured=!!(process.env.PAYSTACK_LIVE_SECRET_KEY||((process.env.PAYSTACK_SECRET_KEY||'').startsWith('sk_live_')));
-      return json(res,200,{mode,testConfigured,liveConfigured});
+      let testConfigured=false,liveConfigured=false,testKeyError=null,liveKeyError=null;
+      try{secretForMode('test');testConfigured=true;}catch(e){testKeyError=e.message;}
+      try{secretForMode('live');liveConfigured=true;}catch(e){liveKeyError=e.message;}
+      res.setHeader('Cache-Control','no-store, max-age=0');
+      return json(res,200,{mode,testConfigured,liveConfigured,testKeyError,liveKeyError,checkoutModeLabel:mode==='live'?'LIVE — real customer payments':'TEST — no real customer charges'});
     }
     if(req.method==='PATCH'){
       const user=await getSession(req);
@@ -189,7 +191,7 @@ export default async function handler(req,res){
         const initialized=await response.json();
         if(!response.ok||!initialized.status||!initialized.data?.authorization_url)throw new Error(initialized.message||'Paystack could not initialize checkout.');
         await pool.query("UPDATE poultry_payments SET gateway_response=COALESCE(gateway_response,'{}'::jsonb)||$2::jsonb WHERE id=$1",[paymentId,JSON.stringify({authorizationUrl:initialized.data.authorization_url,accessCode:initialized.data.access_code})]);
-        return json(res,200,{authorizationUrl:initialized.data.authorization_url,reference});
+        return json(res,200,{authorizationUrl:initialized.data.authorization_url,reference,mode,livePayment:mode==='live'});
       }catch(e){
         await pool.query("UPDATE poultry_payments SET status='failed',gateway_response=COALESCE(gateway_response,'{}'::jsonb)||$2::jsonb WHERE id=$1",[paymentId,JSON.stringify({initializationError:String(e.message||e)})]);
         await pool.query("UPDATE poultry_subscriptions SET status='cancelled',updated_at=NOW() WHERE id=$1 AND status='pending'",[subscriptionId]);
