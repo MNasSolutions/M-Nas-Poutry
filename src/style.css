@@ -1138,3 +1138,8 @@ body.dark-mode .legal-card{background:#1d251d;color:#e7ece4;border-color:#354034
 .legal-reading-footer{flex:0 0 auto}.legal-reading-footer .legal-footnote{margin:4px 0 10px}.legal-reading-footer .legal-footnote a{color:#9b5818;font-weight:700}
 .legal-reading-footer .legal-continue{margin-top:0}.legal-reading-footer .legal-continue:disabled{opacity:.55;cursor:not-allowed}
 @media(max-width:560px){.legal-card-reading{max-height:96vh}.legal-terms-scroll{max-height:52vh;padding:13px;font-size:12px}}
+
+
+/* Keep the Super Admin notification centre fully visible and centred on phones. */
+.notification-popover{position:fixed;left:50%;right:auto;top:76px;transform:translateX(-50%);z-index:9999;width:min(420px,calc(100vw - 24px));max-width:calc(100vw - 24px);max-height:min(70dvh,520px);overflow-y:auto;overscroll-behavior:contain;box-sizing:border-box}
+@media(max-width:620px){.notification-popover{left:50%;right:auto;top:68px;width:calc(100vw - 24px);max-width:calc(100vw - 24px);transform:translateX(-50%);padding:9px;border-radius:15px}}
