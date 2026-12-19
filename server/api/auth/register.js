@@ -11,7 +11,7 @@ export default async function handler(req,res){
    await client.query('BEGIN');
    await client.query('SELECT pg_advisory_xact_lock(918273645)');
    const hash=await bcrypt.hash(password,12);
-   const created=await client.query('INSERT INTO poultry_users(email,password_hash,role) VALUES($1,$2,'user') RETURNING id,email,role,created_at',[email,hash]);
+   const created=await client.query("INSERT INTO poultry_users(email,password_hash,role) VALUES($1,$2,'user') RETURNING id,email,role,created_at",[email,hash]);
    await client.query('INSERT INTO poultry_user_data(user_id,data) VALUES($1,$2::jsonb)',[created.rows[0].id,JSON.stringify({})]);
    await ensureUserOrganisation(client,created.rows[0].id);
    await client.query('COMMIT');
