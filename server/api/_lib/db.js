@@ -5,7 +5,7 @@ let schemaPromise;
 
 export function db(){
   if(!process.env.POSTGRES_URL)throw new Error('POSTGRES_URL is not configured in Vercel.');
-  if(!pool)pool=new Pool({connectionString:process.env.POSTGRES_URL,ssl:{rejectUnauthorized:false},max:2,idleTimeoutMillis:10000,connectionTimeoutMillis:10000});
+  if(!pool)pool=new Pool({connectionString:process.env.POSTGRES_URL,ssl:{rejectUnauthorized:true},max:2,idleTimeoutMillis:10000,connectionTimeoutMillis:10000});
   return pool;
 }
 
