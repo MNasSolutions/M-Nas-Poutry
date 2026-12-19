@@ -25,6 +25,15 @@ async function activateVerifiedPayment(pool,reference,verified,expectedMode){
     if(!activated.rowCount){await client.query('ROLLBACK');return {ignored:true};}
     if(payment.status==='pending')await client.query("UPDATE poultry_payments SET status='verified',verified_at=NOW(),gateway_response=COALESCE(gateway_response,'{}'::jsonb)||$2::jsonb WHERE id=$1",[payment.id,JSON.stringify({verifiedChannel:verified.channel,verifiedAt:verified.paid_at,providerStatus:verified.status,verifiedMode:expectedMode})]);
     await client.query("UPDATE poultry_subscriptions SET status='cancelled',updated_at=NOW() WHERE organisation_id=$1 AND status='active' AND id<>$2",[payment.organisation_id,payment.subscription_id]);
+    await client.query(`INSERT INTO poultry_subscription_notifications(payment_id,customer_email,organisation_name,plan_name,amount_ngn)
+      SELECT pay.id,COALESCE(u.email,''),o.name,COALESCE(plan.name,'Subscription plan'),pay.amount_ngn
+      FROM poultry_payments pay
+      JOIN poultry_organisations o ON o.id=pay.organisation_id
+      LEFT JOIN poultry_users u ON u.id=o.created_by
+      LEFT JOIN poultry_subscriptions sub ON sub.id=pay.subscription_id
+      LEFT JOIN poultry_inventory_plans plan ON plan.id=sub.plan_id
+      WHERE pay.id=$1 AND pay.status='verified'
+      ON CONFLICT(payment_id) DO NOTHING`,[payment.id]);
     await client.query('COMMIT');
     return {activated:true};
   }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
