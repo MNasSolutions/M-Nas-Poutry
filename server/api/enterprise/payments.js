@@ -29,7 +29,7 @@ export default async function handler(req,res){
       WHERE pay.gateway='paystack'
       ORDER BY pay.created_at DESC LIMIT 300`),
      pool.query("SELECT id,code,name,monthly_price_ngn,discount_price_ngn,discount_label,max_items,max_warehouses,features FROM poultry_inventory_plans WHERE is_active=TRUE ORDER BY sort_order,monthly_price_ngn"),
-     pool.query(`SELECT s.id,s.status,s.billing_interval,s.monthly_price_ngn,s.starts_at,s.current_period_ends_at,s.created_at,o.id AS organisation_id,o.name AS organisation_name,u.email AS customer_email,p.name AS plan_name FROM poultry_subscriptions s JOIN poultry_organisations o ON o.id=s.organisation_id LEFT JOIN poultry_users u ON u.id=o.created_by LEFT JOIN poultry_inventory_plans p ON p.id=s.plan_id ORDER BY s.created_at DESC LIMIT 300`),
+     pool.query(`SELECT s.id,s.status,s.billing_interval,s.monthly_price_ngn,s.starts_at,s.current_period_ends_at,s.created_at,EXISTS(SELECT 1 FROM poultry_payments vp WHERE vp.subscription_id=s.id AND vp.gateway='paystack' AND vp.status='verified') AS has_verified_payment,o.id AS organisation_id,o.name AS organisation_name,u.email AS customer_email,p.name AS plan_name FROM poultry_subscriptions s JOIN poultry_organisations o ON o.id=s.organisation_id LEFT JOIN poultry_users u ON u.id=o.created_by LEFT JOIN poultry_inventory_plans p ON p.id=s.plan_id ORDER BY s.created_at DESC LIMIT 300`),
      pool.query("SELECT setting_value FROM poultry_site_settings WHERE setting_key='autoApproveSubscriptions'"),
      pool.query("SELECT COALESCE(SUM(amount_ngn),0) AS total_revenue,COUNT(*)::int AS successful_payments,COALESCE(SUM(amount_ngn) FILTER (WHERE verified_at >= date_trunc('month',NOW())),0) AS this_month FROM poultry_payments WHERE status='verified' AND gateway<>'demo'")
     ]);
@@ -88,6 +88,10 @@ export default async function handler(req,res){
    if(req.body?.action==='subscription_status'){
     const subscriptionId=textValue(req.body?.subscriptionId,80),status=textValue(req.body?.status,20);
     if(!subscriptionId||!['active','suspended'].includes(status))return sendError(res,400,'Choose a subscription and set it to active or suspended.');
+    if(status==='active'){
+     const paid=await pool.query("SELECT 1 FROM poultry_payments WHERE subscription_id=$1 AND gateway='paystack' AND status='verified' LIMIT 1",[subscriptionId]);
+     if(!paid.rowCount)return sendError(res,409,'Cannot activate this subscription: Paystack has not verified a successful payment. Failed, abandoned or unpaid checkouts never grant access.');
+    }
     const changed=await pool.query(`UPDATE poultry_subscriptions SET status=$1,starts_at=CASE WHEN $1='active' THEN COALESCE(starts_at,NOW()) ELSE starts_at END,current_period_ends_at=CASE WHEN $1='active' AND (current_period_ends_at IS NULL OR current_period_ends_at<=NOW()) THEN CASE billing_interval WHEN 'weekly' THEN NOW()+INTERVAL '1 week' WHEN 'yearly' THEN NOW()+INTERVAL '1 year' ELSE NOW()+INTERVAL '1 month' END ELSE current_period_ends_at END,next_billing_at=CASE WHEN $1='active' AND (next_billing_at IS NULL OR next_billing_at<=NOW()) THEN CASE billing_interval WHEN 'weekly' THEN NOW()+INTERVAL '1 week' WHEN 'yearly' THEN NOW()+INTERVAL '1 year' ELSE NOW()+INTERVAL '1 month' END ELSE next_billing_at END,updated_at=NOW() WHERE id=$2 RETURNING id,status,current_period_ends_at`,[status,subscriptionId]);
     if(!changed.rowCount)return sendError(res,404,'Subscription not found.');
     return res.status(200).json({subscription:changed.rows[0]});
