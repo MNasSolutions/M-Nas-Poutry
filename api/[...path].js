@@ -19,6 +19,9 @@ import payments from '../server/api/enterprise/payments.js';
 import paystack from '../server/api/enterprise/paystack.js';
 import aiChat from '../server/api/ai/chat.js';
 
+// Preserve the exact incoming bytes for Paystack webhook signature verification.
+export const config = { api: { bodyParser: false } };
+
 const routes = {
   'auth/login': authLogin,
   'auth/logout': authLogout,
