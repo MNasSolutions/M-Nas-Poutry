@@ -21,13 +21,6 @@ async function activateVerifiedPayment(pool,reference,verified,expectedMode){
     const expected=Math.round(Number(payment.amount_ngn)*100);
     if(Number(verified.amount)!==expected){if(payment.status==='pending'){await client.query("UPDATE poultry_payments SET status='failed',gateway_response=COALESCE(gateway_response,'{}'::jsonb)||$2::jsonb WHERE id=$1",[payment.id,JSON.stringify({verificationError:'Amount mismatch',receivedAmount:verified.amount})]);await client.query('COMMIT');}else{await client.query('ROLLBACK');}return {amountMismatch:true};}
     // Paystack success is always auto-approved after server-side verification.
-    // Customer access must never depend on a Super Admin manually activating it.
-    const autoApprove=true;
-    if(!autoApprove){
-      if(payment.status==='pending')await client.query("UPDATE poultry_payments SET status='verified',verified_at=NOW(),gateway_response=COALESCE(gateway_response,'{}'::jsonb)||$2::jsonb WHERE id=$1",[payment.id,JSON.stringify({verifiedChannel:verified.channel,verifiedAt:verified.paid_at,providerStatus:verified.status,verifiedMode:expectedMode,awaitingAdminActivation:true})]);
-      await client.query('COMMIT');
-      return {verifiedAwaitingAdmin:true};
-    }
     const activated=await client.query(`UPDATE poultry_subscriptions SET status='active',starts_at=COALESCE(starts_at,NOW()),current_period_ends_at=CASE WHEN current_period_ends_at IS NULL OR current_period_ends_at<=NOW() THEN ${periodEndSql} ELSE current_period_ends_at END,next_billing_at=CASE WHEN next_billing_at IS NULL OR next_billing_at<=NOW() THEN ${periodEndSql} ELSE next_billing_at END,updated_at=NOW() WHERE id=$1 AND organisation_id=$2 AND status IN ('pending','active') RETURNING id`,[payment.subscription_id,payment.organisation_id]);
     if(!activated.rowCount){await client.query('ROLLBACK');return {ignored:true};}
     if(payment.status==='pending')await client.query("UPDATE poultry_payments SET status='verified',verified_at=NOW(),gateway_response=COALESCE(gateway_response,'{}'::jsonb)||$2::jsonb WHERE id=$1",[payment.id,JSON.stringify({verifiedChannel:verified.channel,verifiedAt:verified.paid_at,providerStatus:verified.status,verifiedMode:expectedMode})]);
