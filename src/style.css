@@ -1143,3 +1143,19 @@ body.dark-mode .legal-card{background:#1d251d;color:#e7ece4;border-color:#354034
 /* Keep the Super Admin notification centre fully visible and centred on phones. */
 .notification-popover{position:fixed;left:50%;right:auto;top:76px;transform:translateX(-50%);z-index:9999;width:min(420px,calc(100vw - 24px));max-width:calc(100vw - 24px);max-height:min(70dvh,520px);overflow-y:auto;overscroll-behavior:contain;box-sizing:border-box}
 @media(max-width:620px){.notification-popover{left:50%;right:auto;top:68px;width:calc(100vw - 24px);max-width:calc(100vw - 24px);transform:translateX(-50%);padding:9px;border-radius:15px}}
+
+
+/* Notification panel controls */
+.notification-popover-head{gap:10px;position:sticky;top:0;z-index:2;background:var(--panel,#fff);border-bottom:1px solid var(--line,#e3e8df)}
+.notification-popover-actions{display:flex;align-items:center;gap:8px}
+.notification-popover-head .notification-mark-read{border:0;background:transparent;color:#b46a22;font-size:11px;font-weight:800;cursor:pointer;padding:7px 5px}
+.notification-popover-head .notification-close{display:grid;place-items:center;width:34px;height:34px;flex:0 0 34px;border:1px solid var(--line,#e3e8df);border-radius:10px;background:var(--soft,#f6f7f3);color:var(--text,#253025);font-size:24px;line-height:1;cursor:pointer}
+.notification-popover-head button:focus-visible,.notification-button:focus-visible{outline:3px solid #e98b2c;outline-offset:3px}
+.notification-popover{z-index:10050}
+body.dark-mode .notification-popover-head{background:#1d261e;border-color:#3b493a}
+body.dark-mode .notification-popover-head .notification-close{background:#263326;border-color:#3b493a;color:#edf3ea}
+@media(max-width:620px){
+ .notification-popover{left:50%;right:auto;top:68px;width:calc(100vw - 20px);max-width:calc(100vw - 20px);max-height:calc(100dvh - 88px);padding:9px;transform:translateX(-50%)}
+ .notification-popover-head{padding:7px 5px 10px}
+ .notification-popover-head .notification-mark-read{font-size:10px}
+}
