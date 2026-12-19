@@ -51,30 +51,10 @@ export default async function handler(req,res){
   if(req.method==='PATCH'){
    if(user.role!=='super_admin')return sendError(res,403,'Only the Super Admin can review subscription payments.');
    if(req.body?.action==='auto_approve_subscriptions'){
-    const enabled=req.body?.enabled;
-    if(typeof enabled!=='boolean')return sendError(res,400,'Choose whether automatic subscription approval is on or off.');
-    const client=await pool.connect();
-    let activatedCount=0;
-    try{
-     await client.query('BEGIN');
-     await client.query("INSERT INTO poultry_site_settings(setting_key,setting_value) VALUES('autoApproveSubscriptions',$1::jsonb) ON CONFLICT(setting_key) DO UPDATE SET setting_value=EXCLUDED.setting_value,updated_at=NOW()",[JSON.stringify(enabled)]);
-     if(enabled){
-      const waiting=await client.query(`SELECT pay.id AS payment_id,pay.subscription_id,pay.organisation_id
-       FROM poultry_payments pay
-       JOIN poultry_subscriptions sub ON sub.id=pay.subscription_id
-       WHERE pay.gateway='paystack' AND pay.status='verified' AND sub.status='pending'
-       ORDER BY pay.verified_at ASC NULLS LAST FOR UPDATE OF pay,sub`);
-      for(const payment of waiting.rows){
-       const changed=await client.query(`UPDATE poultry_subscriptions SET status='active',starts_at=COALESCE(starts_at,NOW()),current_period_ends_at=CASE WHEN current_period_ends_at IS NULL OR current_period_ends_at<=NOW() THEN CASE billing_interval WHEN 'weekly' THEN NOW()+INTERVAL '1 week' WHEN 'yearly' THEN NOW()+INTERVAL '1 year' ELSE NOW()+INTERVAL '1 month' END ELSE current_period_ends_at END,next_billing_at=CASE WHEN next_billing_at IS NULL OR next_billing_at<=NOW() THEN CASE billing_interval WHEN 'weekly' THEN NOW()+INTERVAL '1 week' WHEN 'yearly' THEN NOW()+INTERVAL '1 year' ELSE NOW()+INTERVAL '1 month' END ELSE next_billing_at END,updated_at=NOW() WHERE id=$1 AND organisation_id=$2 AND status='pending' RETURNING id`,[payment.subscription_id,payment.organisation_id]);
-       if(changed.rowCount){
-        await client.query("UPDATE poultry_subscriptions SET status='cancelled',updated_at=NOW() WHERE organisation_id=$1 AND status='active' AND id<>$2",[payment.organisation_id,payment.subscription_id]);
-        activatedCount++;
-       }
-      }
-     }
-     await client.query('COMMIT');
-    }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
-    return res.status(200).json({ok:true,autoApproveSubscriptions:enabled,activatedCount});
+    // Automatic approval is mandatory for Paystack-verified successful payments.
+    // Ignore attempts to disable it; the payment verifier independently confirms success.
+    await pool.query("INSERT INTO poultry_site_settings(setting_key,setting_value) VALUES('autoApproveSubscriptions','true'::jsonb) ON CONFLICT(setting_key) DO UPDATE SET setting_value='true'::jsonb,updated_at=NOW()");
+    return res.status(200).json({ok:true,autoApproveSubscriptions:true,activatedCount:0});
    }
    if(req.body?.action==='subscription_status'){
     const subscriptionId=textValue(req.body?.subscriptionId,80),status=textValue(req.body?.status,20);
