@@ -18,7 +18,12 @@ async function activateVerifiedPayment(pool,reference,verified,expectedMode){
     const recordedMode=payment.gateway_response?.mode||payment.gateway_response?.verifiedMode;
     if(recordedMode&&recordedMode!==expectedMode){await client.query('ROLLBACK');return {ignored:true};}
     const expected=Math.round(Number(payment.amount_ngn)*100);
-    if(Number(verified.amount)!==expected){if(payment.status==='pending'){await client.query("UPDATE poultry_payments SET status='failed',gateway_response=COALESCE(gateway_response,'{}'::jsonb)||$2::jsonb WHERE id=$1",[payment.id,JSON.stringify({verificationError:'Amount mismatch',receivedAmount:verified.amount})]);await client.query('COMMIT');}else{await client.query('ROLLBACK');}return {amountMismatch:true};}
+    // Paystack's "amount" can include the customer-facing processing fee,
+    // while "requested_amount" is the merchant's original checkout amount.
+    // Match the subscription price against requested_amount when supplied.
+    const requestedAmount=Number(verified.requested_amount);
+    const amountToMatch=Number.isFinite(requestedAmount)&&requestedAmount>0?requestedAmount:Number(verified.amount);
+    if(amountToMatch!==expected){if(payment.status==='pending'){await client.query("UPDATE poultry_payments SET status='failed',gateway_response=COALESCE(gateway_response,'{}'::jsonb)||$2::jsonb WHERE id=$1",[payment.id,JSON.stringify({verificationError:'Amount mismatch',expectedAmount:expected,receivedAmount:verified.amount,requestedAmount:verified.requested_amount??null})]);await client.query('COMMIT');}else{await client.query('ROLLBACK');}return {amountMismatch:true,expectedAmount:expected,receivedAmount:verified.amount,requestedAmount:verified.requested_amount??null};}
     // Paystack success is always auto-approved after server-side verification.
     const activated=await client.query(`UPDATE poultry_subscriptions SET status='active',starts_at=COALESCE(starts_at,NOW()),current_period_ends_at=CASE WHEN current_period_ends_at IS NULL OR current_period_ends_at<=NOW() THEN ${periodEndSql} ELSE current_period_ends_at END,next_billing_at=CASE WHEN next_billing_at IS NULL OR next_billing_at<=NOW() THEN ${periodEndSql} ELSE next_billing_at END,updated_at=NOW() WHERE id=$1 AND organisation_id=$2 AND status IN ('pending','active','cancelled') RETURNING id`,[payment.subscription_id,payment.organisation_id]);
     if(!activated.rowCount){await client.query('ROLLBACK');return {ignored:true};}
