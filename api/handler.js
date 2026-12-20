@@ -18,6 +18,8 @@ import plans from '../server/api/enterprise/plans.js';
 import payments from '../server/api/enterprise/payments.js';
 import paystack from '../server/api/enterprise/paystack.js';
 import aiChat from '../server/api/ai/chat.js';
+import appIcon from '../server/api/app-icon.js';
+import appManifest from '../server/api/app-manifest.js';
 
 // Disable automatic parsing so the Paystack signature can be checked against exact request bytes.
 export const config = { api: { bodyParser: false } };
@@ -42,6 +44,8 @@ const routes = {
   'enterprise/paystack': paystack,
   'ai/chat': aiChat,
   'site-settings': siteSettings,
+  'app-icon': appIcon,
+  'app-manifest': appManifest,
   users
 };
 
