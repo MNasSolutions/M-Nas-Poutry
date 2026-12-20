@@ -1221,7 +1221,7 @@ body.dark-mode .mobile-more-head button{background:#303c30;border-color:#3b493a;
 .website-settings-preview b{font-size:13px}
 .website-settings-preview span{font-size:11px;color:var(--muted,#788274);overflow-wrap:anywhere}
 .notification-wrap{flex:0 0 auto;align-self:center}
-.notification-popover{z-index:1200;right:0;top:calc(100% + 10px);width:min(380px,calc(100vw - 28px));max-height:min(65vh,480px)}
+.notification-popover{position:absolute;z-index:1200;right:0;top:calc(100% + 10px);width:min(380px,calc(100vw - 28px));max-height:min(65vh,480px)}
 .notification-popover-actions{display:flex;align-items:center;gap:10px}
 .notification-popover-actions .notification-close{width:30px;height:30px;border:1px solid var(--line,#e4e8e1);border-radius:8px;color:var(--text,#253025);font-size:20px;line-height:1}
 .notification-mark-read{padding:6px 8px;border-radius:7px}
