@@ -172,7 +172,7 @@ export default async function handler(req,res){
       if(!user)return sendError(res,401,'Please sign in.');
       if(req.body?.action==='sync_all_pending'){
         if(user.role!=='super_admin')return sendError(res,403,'Only the Super Admin can reconcile all customer payments.');
-        const pendingPayments=await pool.query("SELECT pay.payment_reference,pay.gateway_response FROM poultry_payments pay LEFT JOIN poultry_subscriptions sub ON sub.id=pay.subscription_id WHERE pay.gateway='paystack' AND pay.payment_reference IS NOT NULL AND (pay.status='pending' OR (pay.status='verified' AND sub.status='pending')) ORDER BY pay.created_at DESC LIMIT 10");
+        const pendingPayments=await pool.query("SELECT pay.payment_reference,pay.gateway_response FROM poultry_payments pay LEFT JOIN poultry_subscriptions sub ON sub.id=pay.subscription_id WHERE pay.gateway='paystack' AND pay.payment_reference IS NOT NULL AND (pay.status IN ('pending','failed') OR (pay.status='verified' AND sub.status IN ('pending','cancelled'))) ORDER BY pay.created_at DESC LIMIT 25");
         let checked=0,verifiedCount=0,activatedCount=0,failedCount=0;
         for(const item of pendingPayments.rows){
           checked++;
