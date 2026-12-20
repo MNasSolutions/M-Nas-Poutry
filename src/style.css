@@ -1159,3 +1159,31 @@ body.dark-mode .notification-popover-head .notification-close{background:#263326
  .notification-popover-head{padding:7px 5px 10px}
  .notification-popover-head .notification-mark-read{font-size:10px}
 }
+
+/* Overview money-report period filter */
+.money-filter{display:flex;gap:8px;flex-wrap:wrap;margin:4px 0 14px}
+.money-filter button{border:1px solid var(--line,#dfe5dc);border-radius:999px;padding:9px 15px;background:var(--soft,#f7f8f5);color:var(--text,#34402f);font:700 11px 'DM Sans';cursor:pointer}
+.money-filter button.active{background:#e98b2c;border-color:#e98b2c;color:#20251e}
+.money-period-title{margin:0 0 4px;font:800 13px Manrope}
+.money-report-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.money-report-grid>div{display:grid;gap:8px;padding:13px;border:1px solid var(--line,#e8ebe5);border-radius:10px;background:var(--soft,#fafbf8);min-width:0}
+.money-report-grid span{font-size:10px;color:var(--muted,#7f887c);font-weight:700}
+.money-report-grid b{font:800 17px Manrope;overflow-wrap:anywhere;color:var(--text,#283126)}
+body.dark-mode .money-filter button{background:#222c22;border-color:#435043;color:#e7ece4}
+body.dark-mode .money-filter button.active{background:#e98b2c;color:#20251e}
+body.dark-mode .money-report-grid>div{background:#222c22;border-color:#354034}
+body.dark-mode .money-report-grid b{color:#e7ece4}
+.mobile-bottom-nav{display:none}
+@media(max-width:680px){
+ .mobile-nav{display:none!important}
+ .mobile-bottom-nav{position:fixed;left:0;right:0;bottom:0;z-index:1100;display:flex;gap:4px;align-items:stretch;overflow-x:auto;overscroll-behavior-x:contain;padding:7px 8px calc(7px + env(safe-area-inset-bottom));background:#171b17;border-top:1px solid #394237;box-shadow:0 -8px 24px #0002;scrollbar-width:none}
+ .mobile-bottom-nav::-webkit-scrollbar{display:none}
+ .mobile-bottom-nav button{flex:0 0 auto;min-width:64px;max-width:90px;display:grid;justify-items:center;align-content:center;gap:4px;border:0;border-radius:9px;padding:6px 8px;background:transparent;color:#c5cec0;font:700 9px 'DM Sans';cursor:pointer}
+ .mobile-bottom-nav button b{font-size:17px;line-height:19px}
+ .mobile-bottom-nav button span{max-width:78px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ .mobile-bottom-nav button.selected{background:#3a3023;color:#ffb15e}
+ main{padding-bottom:calc(92px + env(safe-area-inset-bottom))}
+ .money-report-grid{grid-template-columns:1fr}
+ .money-report-grid>div{display:flex;align-items:center;justify-content:space-between;gap:12px}
+ .money-report-grid b{font-size:15px;text-align:right}
+}
