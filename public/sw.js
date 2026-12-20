@@ -1,5 +1,5 @@
-const CACHE_NAME = 'm-nas-agrisphere-pwa-v7';
-const APP_SHELL = ['/', '/manifest.webmanifest', '/poultry-icon.svg', '/mnas-poultry-logo.svg', '/mnas-poultry-logo.webp', '/mnas-agrisphere-logo.svg'];
+const CACHE_NAME = 'm-nas-agrisphere-pwa-v8';
+const APP_SHELL = ['/'];
 
 self.addEventListener('install', event => {
   event.waitUntil(
