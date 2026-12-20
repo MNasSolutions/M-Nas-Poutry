@@ -10,7 +10,7 @@ export default async function handler(req,res){
   const stamp=Math.max(0,...result.rows.map(row=>row.updated_at?new Date(row.updated_at).getTime():0));
   const icon='/api/app-icon?v='+stamp;
   const name=String(settings.siteName||'M Nas AgriSphere').slice(0,80);
-  const manifest={id:'/',name,short_name:name.slice(0,30),description:'Worldwide farm and livestock management platform',start_url:'/',scope:'/',display:'standalone',orientation:'portrait-primary',background_color:'#ffffff',theme_color:'#e98b2c',categories:['business','productivity'],icons:[{src:icon+'&size=192',sizes:'192x192',type:'image/png',purpose:'any'},{src:icon+'&size=512',sizes:'512x512',type:'image/png',purpose:'any maskable'}]};
+  const manifest={id:'/',name,short_name:name.slice(0,30),description:'Worldwide farm and livestock management platform',start_url:'/',scope:'/',display:'standalone',orientation:'portrait-primary',background_color:'#ffffff',theme_color:'#e98b2c',categories:['business','productivity'],icons:[{src:icon,sizes:'any',purpose:'any'}]};
   res.setHeader('Content-Type','application/manifest+json; charset=utf-8');
   res.setHeader('Cache-Control','no-store, no-cache, must-revalidate, max-age=0');
   res.setHeader('Access-Control-Allow-Origin','*');
