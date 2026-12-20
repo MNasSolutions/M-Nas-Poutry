@@ -49,10 +49,8 @@ useEffect(()=>{
     const data=await readJson(fresh);
     if(fresh.ok&&alive){
      setSubscriptionData(v=>({...v,plans:data.plans||[],payments:data.payments||[],subscriptions:data.subscriptions||v.subscriptions,subscription:data.subscription||null}));
-     if((result.activatedCount||0)>0){
-      T('Plan Dashboard');
-      M('Paystack payment verified. Your subscription is now active and your plan dashboard is unlocked.');
-     }
+     // Background reconciliation must never change the page the customer is using.
+     // Update subscription data silently; keep the user's current workspace/page.
     }
    }catch(error){console.warn('Automatic subscription verification:',error);}
   finally{busy=false;}
