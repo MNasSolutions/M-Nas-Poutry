@@ -1,4 +1,4 @@
-import React,{useEffect,useMemo,useRef,useState} from 'react';import{createPortal,createRoot}from'react-dom/client';import'./style.css';
+import React,{useEffect,useMemo,useRef,useState} from 'react';import{createPortal}from'react-dom';import{createRoot}from'react-dom/client';import'./style.css';
 const today=()=>new Date().toISOString().slice(0,10),id=()=>Math.random().toString(36).slice(2,10),money=n=>'₦'+Math.round(Number(n)||0).toLocaleString('en-NG'),age=d=>Math.max(0,Math.floor((new Date(today())-new Date(d+'T00:00:00'))/86400000));
 const subscriptionRemaining=endsAt=>{if(!endsAt)return 'No expiry date';const ms=new Date(endsAt).getTime()-Date.now();if(!Number.isFinite(ms)||ms<=0)return 'Expired';const seconds=Math.floor(ms/1000),days=Math.floor(seconds/86400),hours=Math.floor(seconds%86400/3600),minutes=Math.floor(seconds%3600/60),secs=seconds%60;return days+'d '+String(hours).padStart(2,'0')+'h '+String(minutes).padStart(2,'0')+'m '+String(secs).padStart(2,'0')+'s remaining';};
 const read=(k,f)=>{try{return JSON.parse(localStorage.getItem('mn-poultry-'+k))??f}catch{return f}};
