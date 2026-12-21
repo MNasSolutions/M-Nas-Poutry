@@ -262,8 +262,9 @@ export default async function handler(req,res){
       if(!member.rowCount||!['owner','admin'].includes(member.rows[0].role))return sendError(res,403,'Only organisation owners or administrators can purchase a subscription.');
       const plan=await pool.query("SELECT * FROM poultry_inventory_plans WHERE id=$1 AND is_active=TRUE",[planId]);
       if(!plan.rowCount)return sendError(res,404,'This subscription plan is unavailable.');
-      const active=await pool.query("SELECT plan_id FROM poultry_subscriptions WHERE organisation_id=$1 AND status='active' AND (current_period_ends_at IS NULL OR current_period_ends_at>NOW()) ORDER BY created_at DESC LIMIT 1",[orgId]);
-      if(active.rowCount&&active.rows[0].plan_id!==planId)return sendError(res,409,'Your organisation already has an active plan. Contact the Super Admin to change plans.');
+      // Existing active access remains in place while a plan change is pending.
+      // activateVerifiedPayment atomically activates the newly paid plan and
+      // cancels the previous active subscription only after Paystack verification.
       const mode=await currentMode(pool);
       const secret=secretForMode(mode);
       const pending=await pool.query(`SELECT s.id AS subscription_id,
