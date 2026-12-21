@@ -1220,3 +1220,24 @@ body.dark-mode .notification-popover-actions .notification-close{background:#263
 }
 
 .dark .notification-popover{background:#1d251d;color:#e7ece4;border-color:#3b493a;box-shadow:0 18px 55px #0009}.dark .notification-popover-head{color:#f0f4ec}.dark .notification-popover-head b{color:#f0f4ec}.dark .notification-popover-head button{color:#f2a34e}.dark .notification-item{background:#1d251d;color:#e7ece4;border-top-color:#354034}.dark .notification-item:hover{background:#293529}.dark .notification-item b{color:#f0f4ec}.dark .notification-item span,.dark .notification-item small,.dark .notification-empty{color:#b5c0b1}.dark .notification-button{background:#1d251d;color:#f0f4ec;border-color:#3b493a}.dark .notification-close{color:#f0f4ec!important}
+
+
+/* Notification centre: portal layout and explicit light/dark theme surfaces. */
+.notification-popover{position:fixed!important;inset:76px 16px auto auto!important;z-index:20000!important;width:min(410px,calc(100vw - 32px))!important;max-width:calc(100vw - 32px)!important;max-height:min(72dvh,560px)!important;overflow-x:hidden!important;overflow-y:auto!important;overscroll-behavior:contain;box-sizing:border-box;background:#fff!important;color:#263025!important;border:1px solid #dfe5dc!important;border-radius:16px;box-shadow:0 20px 60px rgba(10,20,10,.24)}
+.notification-popover-head{position:sticky!important;top:0!important;z-index:2;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 9px 12px!important;background:#fff!important;color:#263025!important;border-bottom:1px solid #e4e9e1!important}
+.notification-popover-head b{color:#263025!important}
+.notification-popover-actions{display:flex;align-items:center;gap:7px;flex:0 0 auto}
+.notification-popover-head .notification-mark-read{color:#a85d17!important}
+.notification-popover-head .notification-close{display:grid;place-items:center;width:36px;height:36px;flex:0 0 36px;border:1px solid #dfe5dc!important;border-radius:10px;background:#f3f6f0!important;color:#263025!important}
+.notification-item{width:100%;box-sizing:border-box;white-space:normal;overflow-wrap:anywhere;background:transparent!important;color:#263025!important;border-top:1px solid #e5e9e2!important}
+.notification-item b{color:#263025!important}.notification-item span,.notification-item small{color:#687365!important}
+.notification-item:hover{background:#f3f6f0!important}.notification-empty{color:#687365!important}
+body.dark-mode .notification-popover{background:#182119!important;color:#edf3ea!important;border-color:#3d4b3c!important;box-shadow:0 20px 60px rgba(0,0,0,.58)!important}
+body.dark-mode .notification-popover-head{background:#182119!important;color:#edf3ea!important;border-bottom-color:#394638!important}
+body.dark-mode .notification-popover-head b,body.dark-mode .notification-item,body.dark-mode .notification-item b{color:#edf3ea!important}
+body.dark-mode .notification-popover-head .notification-mark-read{color:#ffb66d!important}
+body.dark-mode .notification-popover-head .notification-close{background:#293629!important;color:#edf3ea!important;border-color:#465544!important}
+body.dark-mode .notification-item{background:transparent!important;border-top-color:#394638!important}
+body.dark-mode .notification-item span,body.dark-mode .notification-item small,body.dark-mode .notification-empty{color:#b9c6b6!important}
+body.dark-mode .notification-item:hover{background:#263326!important}
+@media(max-width:680px){.notification-popover{inset:68px 10px auto 10px!important;width:auto!important;max-width:none!important;max-height:calc(100dvh - 150px)!important}.notification-popover-head{padding:8px 5px 10px!important}.notification-popover-actions{gap:5px}.notification-popover-head .notification-mark-read{font-size:10px;padding:6px 4px}}
