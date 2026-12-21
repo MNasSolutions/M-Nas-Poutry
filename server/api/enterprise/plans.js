@@ -11,7 +11,7 @@ export default async function handler(req,res){
   if(!user)return sendError(res,401,'Please sign in.');
   if(req.method==='GET'){
    const admin=user.role==='super_admin';
-   const result=await db().query(`SELECT id,code,name,monthly_price_ngn,discount_price_ngn,discount_label,
+   const result=await db().query(`SELECT id,code,name,description,monthly_price_ngn,discount_price_ngn,discount_label,
     max_items,max_warehouses,is_custom,is_active,trial_days,features,sort_order,created_at,updated_at
     FROM poultry_inventory_plans ${admin?'':'WHERE is_active=TRUE'} ORDER BY sort_order ASC,monthly_price_ngn ASC,name ASC`);
    let subscription=null;
@@ -32,6 +32,7 @@ export default async function handler(req,res){
    const b=req.body||{};
    const code=cleanText(b.code,40).toLowerCase().replace(/[^a-z0-9_-]/g,'-');
    const name=cleanText(b.name,100);
+   const description=cleanText(b.description,1000);
    const price=Number(b.monthlyPrice);
    const discount=b.discountPrice===''||b.discountPrice===null||b.discountPrice===undefined?null:Number(b.discountPrice);
    const maxItems=b.maxItems===''||b.maxItems===null?null:Number(b.maxItems);
@@ -42,9 +43,9 @@ export default async function handler(req,res){
    if(discount!==null&&(!validMoney(discount)||discount>price))return sendError(res,400,'Discounted price must be zero or greater and cannot exceed the normal monthly price.');
    if(maxItems!==null&&(!Number.isInteger(maxItems)||maxItems<1)||maxWarehouses!==null&&(!Number.isInteger(maxWarehouses)||maxWarehouses<1))return sendError(res,400,'Inventory and warehouse limits must be positive whole numbers or Unlimited.');
    const result=await db().query(`INSERT INTO poultry_inventory_plans
-    (code,name,monthly_price_ngn,discount_price_ngn,discount_label,max_items,max_warehouses,is_custom,is_active,trial_days,features,sort_order)
-    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12) RETURNING *`,
-    [code,name,price,discount,cleanText(b.discountLabel,60),maxItems,maxWarehouses,!!b.isCustom,b.isActive!==false,trialDays,JSON.stringify(features),sortOrder]);
+    (code,name,description,monthly_price_ngn,discount_price_ngn,discount_label,max_items,max_warehouses,is_custom,is_active,trial_days,features,sort_order)
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13) RETURNING *`,
+    [code,name,description,price,discount,cleanText(b.discountLabel,60),maxItems,maxWarehouses,!!b.isCustom,b.isActive!==false,trialDays,JSON.stringify(features),sortOrder]);
    return res.status(201).json({plan:result.rows[0]});
   }
   if(req.method==='PATCH'){
@@ -54,6 +55,7 @@ export default async function handler(req,res){
    if(!current.rowCount)return sendError(res,404,'Subscription plan not found.');
    const old=current.rows[0];
    const price=b.monthlyPrice===undefined?Number(old.monthly_price_ngn):Number(b.monthlyPrice);
+   const description=b.description===undefined?old.description:cleanText(b.description,1000);
    const discount=b.discountPrice===undefined?old.discount_price_ngn:(b.discountPrice===''||b.discountPrice===null?null:Number(b.discountPrice));
    const maxItems=b.maxItems===undefined?old.max_items:(b.maxItems===''||b.maxItems===null?null:Number(b.maxItems));
    const maxWarehouses=b.maxWarehouses===undefined?old.max_warehouses:(b.maxWarehouses===''||b.maxWarehouses===null?null:Number(b.maxWarehouses));
@@ -63,11 +65,11 @@ export default async function handler(req,res){
    if(!validMoney(price)||discount!==null&&(!validMoney(discount)||discount>price)||!Number.isInteger(trialDays)||trialDays<0||trialDays>365||!Number.isInteger(sortOrder)||features===null)return sendError(res,400,'Check the monthly price, discount, trial, display order and feature list.');
    if(maxItems!==null&&(!Number.isInteger(Number(maxItems))||Number(maxItems)<1)||maxWarehouses!==null&&(!Number.isInteger(Number(maxWarehouses))||Number(maxWarehouses)<1))return sendError(res,400,'Limits must be positive whole numbers or Unlimited.');
    const result=await db().query(`UPDATE poultry_inventory_plans SET
-    code=$1,name=$2,monthly_price_ngn=$3,discount_price_ngn=$4,discount_label=$5,
-    max_items=$6,max_warehouses=$7,is_custom=$8,is_active=$9,trial_days=$10,
-    features=$11::jsonb,sort_order=$12,updated_at=NOW()
-    WHERE id=$13 RETURNING *`,
-    [cleanText(b.code??old.code,40).toLowerCase().replace(/[^a-z0-9_-]/g,'-'),cleanText(b.name??old.name,100),price,discount,
+    code=$1,name=$2,description=$3,monthly_price_ngn=$4,discount_price_ngn=$5,discount_label=$6,
+    max_items=$7,max_warehouses=$8,is_custom=$9,is_active=$10,trial_days=$11,
+    features=$12::jsonb,sort_order=$13,updated_at=NOW()
+    WHERE id=$14 RETURNING *`,
+    [cleanText(b.code??old.code,40).toLowerCase().replace(/[^a-z0-9_-]/g,'-'),cleanText(b.name??old.name,100),description,price,discount,
      cleanText(b.discountLabel??old.discount_label,60),maxItems,maxWarehouses,
      b.isCustom===undefined?old.is_custom:!!b.isCustom,b.isActive===undefined?old.is_active:!!b.isActive,
      trialDays,JSON.stringify(features),sortOrder,id]);
