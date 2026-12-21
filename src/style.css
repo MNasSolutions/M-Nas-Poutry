@@ -1218,3 +1218,5 @@ body.dark-mode .notification-popover-actions .notification-close{background:#263
   .mobile-more-sheet{display:none}
   .notification-popover{max-width:min(420px,calc(100vw - 32px));max-height:min(70vh,520px);overflow-y:auto}
 }
+
+.dark .notification-popover{background:#1d251d;color:#e7ece4;border-color:#3b493a;box-shadow:0 18px 55px #0009}.dark .notification-popover-head{color:#f0f4ec}.dark .notification-popover-head b{color:#f0f4ec}.dark .notification-popover-head button{color:#f2a34e}.dark .notification-item{background:#1d251d;color:#e7ece4;border-top-color:#354034}.dark .notification-item:hover{background:#293529}.dark .notification-item b{color:#f0f4ec}.dark .notification-item span,.dark .notification-item small,.dark .notification-empty{color:#b5c0b1}.dark .notification-button{background:#1d251d;color:#f0f4ec;border-color:#3b493a}.dark .notification-close{color:#f0f4ec!important}
