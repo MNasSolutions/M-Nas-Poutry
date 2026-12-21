@@ -1287,3 +1287,23 @@ body.dark-mode .notification-item:hover{background:#263326!important}
   .notification-item b,.notification-item span,.notification-item small{overflow-wrap:anywhere;word-break:break-word}
   .notification-empty{padding:28px 12px}
 }
+
+
+/* Medium, centred mobile notification card. */
+@media(max-width:680px){
+  .notification-popover{
+    top:50%!important;
+    right:auto!important;
+    bottom:auto!important;
+    left:50%!important;
+    width:min(88vw,390px)!important;
+    max-width:390px!important;
+    height:auto!important;
+    max-height:min(58dvh,440px)!important;
+    min-height:180px!important;
+    padding:10px!important;
+    transform:translate(-50%,-50%)!important;
+    border-radius:18px!important;
+  }
+  .notification-popover-head{top:-10px!important}
+}
