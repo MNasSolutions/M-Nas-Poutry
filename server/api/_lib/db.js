@@ -92,6 +92,11 @@ export async function ensureSchema(){
       ('growth-3000','Growth',3000,200,3,FALSE,FALSE,0,'["Everything in Starter","Expanded inventory","Up to 3 warehouses","Stock movement tracking","Farm performance reports"]'::jsonb,20),
       ('business-5000','Business',5000,500,10,FALSE,FALSE,0,'["Everything in Growth","Large inventory capacity","Up to 10 warehouses","Advanced inventory reports","Multi-farm organisation support"]'::jsonb,30)
     ON CONFLICT(code) DO NOTHING`);
+  await p.query(`UPDATE poultry_inventory_plans SET description=CASE
+    WHEN code LIKE '%starter%' THEN 'For individual farmers and small farms. Manage essential farm records, daily production, expenses, sales and basic inventory in one organised workspace.'
+    WHEN code LIKE '%growth%' THEN 'For expanding farms and growing businesses. Build on essential farm tools with expanded inventory, additional warehouses, stock movement tracking and richer performance reports.'
+    WHEN code LIKE '%business%' THEN 'For large farms and professional farm organisations. Manage larger inventories, multiple farm locations, teams and advanced business operations from one central workspace.'
+    ELSE description END WHERE description=''`);
 
   // One-time correction of the old ₦10 placeholder plan. Publish the three
   // requested live tiers at their official prices without overwriting later
