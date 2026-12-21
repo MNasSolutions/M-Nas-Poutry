@@ -78,7 +78,13 @@ export async function ensureSchema(){
     ADD COLUMN IF NOT EXISTS discount_label TEXT NOT NULL DEFAULT '',
     ADD COLUMN IF NOT EXISTS trial_days INTEGER NOT NULL DEFAULT 0,
     ADD COLUMN IF NOT EXISTS features JSONB NOT NULL DEFAULT '[]'::jsonb,
-    ADD COLUMN IF NOT EXISTS sort_order INTEGER NOT NULL DEFAULT 0`);
+    ADD COLUMN IF NOT EXISTS sort_order INTEGER NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS description TEXT NOT NULL DEFAULT ''`);
+  await p.query(`UPDATE poultry_inventory_plans SET description=CASE
+    WHEN code LIKE '%starter%' THEN 'For individual farmers and small farms. Manage essential farm records, daily production, expenses, sales and basic inventory in one organised workspace.'
+    WHEN code LIKE '%growth%' THEN 'For expanding farms and growing businesses. Build on essential farm tools with expanded inventory, additional warehouses, stock movement tracking and richer performance reports.'
+    WHEN code LIKE '%business%' THEN 'For large farms and professional farm organisations. Manage larger inventories, multiple farm locations, teams and advanced business operations from one central workspace.'
+    ELSE description END WHERE description=''`);
   // Seed editable demo tiers once. Keep them inactive until the Super Admin explicitly publishes them.
   await p.query(`INSERT INTO poultry_inventory_plans(code,name,monthly_price_ngn,max_items,max_warehouses,is_custom,is_active,trial_days,features,sort_order)
     VALUES
