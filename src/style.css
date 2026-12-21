@@ -1307,3 +1307,10 @@ body.dark-mode .notification-item:hover{background:#263326!important}
   }
   .notification-popover-head{top:-10px!important}
 }
+
+
+/* Subscription plan descriptions and upgrade comparison */
+.plan-description{margin:0;color:var(--muted,#687568);font-size:12px;line-height:1.65;min-height:58px;overflow-wrap:anywhere}
+body.dark-mode .plan-description{color:#c2cebf}
+body.dark-mode .plan-card{background:#1d261e;border-color:#3b493a;color:#edf3ea}
+@media(max-width:900px){.plan-description{min-height:0}}
