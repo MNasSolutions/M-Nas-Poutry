@@ -1241,3 +1241,49 @@ body.dark-mode .notification-item{background:transparent!important;border-top-co
 body.dark-mode .notification-item span,body.dark-mode .notification-item small,body.dark-mode .notification-empty{color:#b9c6b6!important}
 body.dark-mode .notification-item:hover{background:#263326!important}
 @media(max-width:680px){.notification-popover{inset:68px 10px auto 10px!important;width:auto!important;max-width:none!important;max-height:calc(100dvh - 150px)!important}.notification-popover-head{padding:8px 5px 10px!important}.notification-popover-actions{gap:5px}.notification-popover-head .notification-mark-read{font-size:10px;padding:6px 4px}}
+
+
+/* Mobile notification centre: keep the panel inside the usable phone viewport. */
+.notification-backdrop{display:none}
+@media(max-width:680px){
+  .notification-backdrop{display:block;position:fixed;inset:0;z-index:19999;border:0;padding:0;margin:0;background:rgba(8,14,9,.38);touch-action:manipulation}
+  .notification-popover{
+    position:fixed!important;
+    z-index:20000!important;
+    top:calc(env(safe-area-inset-top, 0px) + 12px)!important;
+    right:10px!important;
+    bottom:calc(env(safe-area-inset-bottom, 0px) + 88px)!important;
+    left:10px!important;
+    width:auto!important;
+    max-width:none!important;
+    max-height:none!important;
+    height:auto!important;
+    min-height:0!important;
+    margin:0!important;
+    padding:10px!important;
+    transform:none!important;
+    overflow-x:hidden!important;
+    overflow-y:auto!important;
+    overscroll-behavior:contain!important;
+    -webkit-overflow-scrolling:touch;
+    box-sizing:border-box!important;
+  }
+  .notification-popover-head{
+    position:sticky!important;
+    top:-10px!important;
+    z-index:3!important;
+    display:flex!important;
+    align-items:center!important;
+    justify-content:space-between!important;
+    gap:8px!important;
+    min-height:48px;
+    padding:8px 5px 10px!important;
+  }
+  .notification-popover-head b{font-size:14px;white-space:nowrap}
+  .notification-popover-actions{gap:5px!important;min-width:0}
+  .notification-popover-head .notification-mark-read{white-space:nowrap;font-size:10px;padding:8px 5px}
+  .notification-popover-head .notification-close{width:38px!important;height:38px!important;min-width:38px!important;min-height:38px!important;flex:0 0 38px!important}
+  .notification-item{padding:13px 9px!important;min-height:64px}
+  .notification-item b,.notification-item span,.notification-item small{overflow-wrap:anywhere;word-break:break-word}
+  .notification-empty{padding:28px 12px}
+}
