@@ -38,7 +38,7 @@ export default async function handler(req,res){
       LEFT JOIN poultry_subscriptions s ON s.id=pay.subscription_id
       LEFT JOIN poultry_inventory_plans p ON p.id=s.plan_id
       LEFT JOIN LATERAL (
-       SELECT sub.id,sub.status,sub.billing_interval,sub.plan_id
+       SELECT sub.id,sub.status,sub.billing_interval,sub.plan_id,sub.created_at
        FROM poultry_subscriptions sub
        WHERE sub.organisation_id=o.id AND sub.status='active'
        ORDER BY sub.updated_at DESC,sub.created_at DESC LIMIT 1
