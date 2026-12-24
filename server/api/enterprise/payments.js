@@ -21,7 +21,12 @@ export default async function handler(req,res){
    const accounts=[];
    if(user.role==='super_admin'){
     const [payments,plans,subscriptions,autoSetting,revenue,notifications]=await Promise.all([
-     pool.query(`SELECT pay.*,s.billing_interval,o.name AS organisation_name,u.email AS customer_email,p.name AS plan_name
+     pool.query(`SELECT pay.*,s.billing_interval,s.status AS subscription_status,o.name AS organisation_name,u.email AS customer_email,p.name AS plan_name,
+      CASE WHEN s.status='active' AND pay.status='verified' AND pay.id=(
+       SELECT current_pay.id FROM poultry_payments current_pay
+       WHERE current_pay.subscription_id=s.id AND current_pay.gateway='paystack' AND current_pay.status='verified'
+       ORDER BY current_pay.verified_at DESC NULLS LAST,current_pay.created_at DESC LIMIT 1
+      ) THEN TRUE ELSE FALSE END AS is_current_subscription_payment
       FROM poultry_payments pay JOIN poultry_organisations o ON o.id=pay.organisation_id
       LEFT JOIN poultry_users u ON u.id=o.created_by
       LEFT JOIN poultry_subscriptions s ON s.id=pay.subscription_id
@@ -31,7 +36,20 @@ export default async function handler(req,res){
      pool.query("SELECT id,code,name,monthly_price_ngn,discount_price_ngn,discount_label,max_items,max_warehouses,features FROM poultry_inventory_plans WHERE is_active=TRUE ORDER BY sort_order,monthly_price_ngn"),
      pool.query(`SELECT s.id,s.status,s.billing_interval,s.monthly_price_ngn,s.starts_at,s.current_period_ends_at,s.created_at,EXISTS(SELECT 1 FROM poultry_payments vp WHERE vp.subscription_id=s.id AND vp.gateway='paystack' AND vp.status='verified') AS has_verified_payment,latest_pay.payment_reference AS latest_paystack_reference,latest_pay.status AS latest_paystack_status,o.id AS organisation_id,o.name AS organisation_name,u.email AS customer_email,p.name AS plan_name FROM poultry_subscriptions s JOIN poultry_organisations o ON o.id=s.organisation_id LEFT JOIN poultry_users u ON u.id=o.created_by LEFT JOIN poultry_inventory_plans p ON p.id=s.plan_id LEFT JOIN LATERAL (SELECT payment_reference,status FROM poultry_payments WHERE subscription_id=s.id AND gateway='paystack' ORDER BY created_at DESC LIMIT 1) latest_pay ON TRUE ORDER BY s.created_at DESC LIMIT 300`),
      pool.query("SELECT setting_value FROM poultry_site_settings WHERE setting_key='autoApproveSubscriptions'"),
-     pool.query("SELECT COALESCE(SUM(amount_ngn),0) AS total_revenue,COUNT(*)::int AS successful_payments,COALESCE(SUM(amount_ngn) FILTER (WHERE verified_at >= date_trunc('month',NOW())),0) AS this_month FROM poultry_payments WHERE status='verified' AND gateway<>'demo'"),
+     pool.query(`WITH current_paid AS (
+      SELECT DISTINCT ON (s.id) s.id,pay.amount_ngn,pay.verified_at
+      FROM poultry_subscriptions s
+      JOIN LATERAL (
+       SELECT amount_ngn,verified_at FROM poultry_payments
+       WHERE subscription_id=s.id AND gateway='paystack' AND status='verified'
+       ORDER BY verified_at DESC NULLS LAST,created_at DESC LIMIT 1
+      ) pay ON TRUE
+      WHERE s.status='active'
+      ORDER BY s.id,pay.verified_at DESC NULLS LAST
+     )
+     SELECT COALESCE(SUM(amount_ngn),0) AS total_revenue,COUNT(*)::int AS successful_payments,
+      COALESCE(SUM(amount_ngn) FILTER (WHERE verified_at >= date_trunc('month',NOW())),0) AS this_month
+     FROM current_paid`),
       pool.query("SELECT id,customer_email,organisation_name,plan_name,amount_ngn,created_at,read_at FROM poultry_subscription_notifications ORDER BY created_at DESC LIMIT 100")
     ]);
     return res.status(200).json({accounts,payments:payments.rows,plans:plans.rows,subscriptions:subscriptions.rows,notifications:notifications.rows,notificationUnread:notifications.rows.filter(n=>!n.read_at).length,autoApproveSubscriptions:true,revenue:revenue.rows[0]});
@@ -60,6 +78,23 @@ export default async function handler(req,res){
     // Ignore attempts to disable it; the payment verifier independently confirms success.
     await pool.query("INSERT INTO poultry_site_settings(setting_key,setting_value) VALUES('autoApproveSubscriptions','true'::jsonb) ON CONFLICT(setting_key) DO UPDATE SET setting_value='true'::jsonb,updated_at=NOW()");
     return res.status(200).json({ok:true,autoApproveSubscriptions:true,activatedCount:0});
+   }
+   if(req.body?.action==='payment_delete'){
+    const paymentId=textValue(req.body?.paymentId,80);
+    if(!paymentId)return sendError(res,400,'Choose a payment submission to delete.');
+    const client=await pool.connect();
+    try{
+     await client.query('BEGIN');
+     const found=await client.query('SELECT id,status FROM poultry_payments WHERE id=$1 FOR UPDATE',[paymentId]);
+     if(!found.rowCount){await client.query('ROLLBACK');return sendError(res,404,'Payment submission not found.');}
+     if(found.rows[0].status==='verified'){
+      await client.query('ROLLBACK');
+      return sendError(res,409,'Verified payment history is protected and cannot be deleted.');
+     }
+     await client.query('DELETE FROM poultry_payments WHERE id=$1',[paymentId]);
+     await client.query('COMMIT');
+     return res.status(200).json({ok:true,deleted:true});
+    }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
    }
    if(req.body?.action==='subscription_reset'){
     const subscriptionId=textValue(req.body?.subscriptionId,80);
