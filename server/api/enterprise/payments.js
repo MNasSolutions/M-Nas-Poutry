@@ -21,16 +21,28 @@ export default async function handler(req,res){
    const accounts=[];
    if(user.role==='super_admin'){
     const [payments,plans,subscriptions,autoSetting,revenue,notifications]=await Promise.all([
-     pool.query(`SELECT pay.*,s.billing_interval,s.status AS subscription_status,o.name AS organisation_name,u.email AS customer_email,p.name AS plan_name,
-      CASE WHEN s.status='active' AND pay.status='verified' AND pay.id=(
+     pool.query(`SELECT pay.*,COALESCE(s.billing_interval,active_sub.billing_interval) AS billing_interval,
+      COALESCE(s.status,active_sub.status) AS subscription_status,o.name AS organisation_name,u.email AS customer_email,
+      COALESCE(p.name,active_plan.name) AS plan_name,
+      COALESCE(s.id,active_sub.id) AS subscription_id,
+      CASE WHEN active_sub.id IS NOT NULL AND pay.status='verified' AND pay.id=(
        SELECT current_pay.id FROM poultry_payments current_pay
-       WHERE current_pay.subscription_id=s.id AND current_pay.gateway='paystack' AND current_pay.status='verified'
+       WHERE current_pay.gateway='paystack' AND current_pay.status='verified'
+        AND (current_pay.subscription_id=active_sub.id OR
+          (current_pay.subscription_id IS NULL AND current_pay.organisation_id=o.id))
        ORDER BY current_pay.verified_at DESC NULLS LAST,current_pay.created_at DESC LIMIT 1
       ) THEN TRUE ELSE FALSE END AS is_current_subscription_payment
       FROM poultry_payments pay JOIN poultry_organisations o ON o.id=pay.organisation_id
       LEFT JOIN poultry_users u ON u.id=o.created_by
       LEFT JOIN poultry_subscriptions s ON s.id=pay.subscription_id
       LEFT JOIN poultry_inventory_plans p ON p.id=s.plan_id
+      LEFT JOIN LATERAL (
+       SELECT sub.id,sub.status,sub.billing_interval,sub.plan_id
+       FROM poultry_subscriptions sub
+       WHERE sub.organisation_id=o.id AND sub.status='active'
+       ORDER BY sub.updated_at DESC,sub.created_at DESC LIMIT 1
+      ) active_sub ON TRUE
+      LEFT JOIN poultry_inventory_plans active_plan ON active_plan.id=active_sub.plan_id
       WHERE pay.gateway='paystack'
       ORDER BY pay.created_at DESC LIMIT 300`),
      pool.query("SELECT id,code,name,monthly_price_ngn,discount_price_ngn,discount_label,max_items,max_warehouses,features FROM poultry_inventory_plans WHERE is_active=TRUE ORDER BY sort_order,monthly_price_ngn"),
