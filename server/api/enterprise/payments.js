@@ -24,7 +24,7 @@ export default async function handler(req,res){
      pool.query(`SELECT pay.*,COALESCE(s.billing_interval,active_sub.billing_interval) AS billing_interval,
       COALESCE(s.status,active_sub.status) AS subscription_status,o.name AS organisation_name,u.email AS customer_email,
       COALESCE(p.name,active_plan.name) AS plan_name,
-      COALESCE(s.id,active_sub.id) AS subscription_id,
+      COALESCE(s.id,active_sub.id) AS linked_subscription_id,
       CASE WHEN active_sub.id IS NOT NULL AND pay.status='verified' AND pay.id=(
        SELECT current_pay.id FROM poultry_payments current_pay
        WHERE current_pay.gateway='paystack' AND current_pay.status='verified'
