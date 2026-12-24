@@ -338,23 +338,25 @@ export default async function handler(req,res){
             return json(res,200,{authorizationUrl:oldUrl,reference:old.payment_reference,resumed:true,mode,livePayment:mode==='live'});
           }
           if(oldMode&&old.payment_reference){
-            const previous=await verifyWithPaystack(old.payment_reference,oldMode);
+            // Production is LIVE-only. Retire stale preview TEST records without
+            // calling Paystack's TEST API; production may intentionally have no test key.
             if(oldMode==='test'&&mode==='live'&&process.env.VERCEL_ENV==='production'){
-              // Retire an old preview/test checkout so it cannot block a real production checkout.
-              // Test transactions never activate production subscriptions.
-              await pool.query("UPDATE poultry_payments SET status=CASE WHEN status='pending' THEN 'failed' ELSE status END,gateway_response=COALESCE(gateway_response,'{}'::jsonb)||$2::jsonb WHERE id=$1",[old.payment_id,JSON.stringify({testCheckoutRetired:true,providerStatus:previous.status,retiredWhenStartingLiveCheckout:true})]);
+              await pool.query("UPDATE poultry_payments SET status=CASE WHEN status='pending' THEN 'failed' ELSE status END,gateway_response=COALESCE(gateway_response,'{}'::jsonb)||$2::jsonb WHERE id=$1",[old.payment_id,JSON.stringify({testCheckoutRetired:true,retiredWhenStartingLiveCheckout:true,retirementReason:'Production checkout is LIVE-only.'})]);
               await pool.query("UPDATE poultry_subscriptions SET status='cancelled',updated_at=NOW() WHERE id=$1 AND status='pending'",[old.subscription_id]);
-            }else if(previous.status==='success'){
-              const outcome=await activateVerifiedPayment(pool,old.payment_reference,previous,oldMode);
-              if(outcome.activated)return sendError(res,409,'Your previous Paystack payment was successful. Refresh your dashboard to see the activated subscription.');
-              return sendError(res,409,'The previous payment belongs to TEST mode and cannot activate a production subscription. Start a new LIVE checkout.');
-            }else if(['abandoned','failed','timeout','reversed'].includes(String(previous.status||'').toLowerCase())){
-              await pool.query("UPDATE poultry_payments SET status='failed',gateway_response=COALESCE(gateway_response,'{}'::jsonb)||$2::jsonb WHERE id=$1 AND status='pending'",[old.payment_id,JSON.stringify({verificationStatus:previous.status,closedAfterRetry:true})]);
-              await pool.query("UPDATE poultry_subscriptions SET status='cancelled',updated_at=NOW() WHERE id=$1 AND status='pending'",[old.subscription_id]);
-            }else if(oldMode!==mode){
-              return sendError(res,409,'Your previous Paystack payment is still pending in '+oldMode+' mode. It must be resolved before a new Live checkout can start.');
             }else{
-              return sendError(res,409,'Your existing Paystack payment is still pending, but its checkout link is missing. Contact the Super Admin to investigate this transaction before paying again.');
+              const previous=await verifyWithPaystack(old.payment_reference,oldMode);
+              if(previous.status==='success'){
+                const outcome=await activateVerifiedPayment(pool,old.payment_reference,previous,oldMode);
+                if(outcome.activated)return sendError(res,409,'Your previous Paystack payment was successful. Refresh your dashboard to see the activated subscription.');
+                return sendError(res,409,'The previous payment belongs to TEST mode and cannot activate a production subscription. Start a new LIVE checkout.');
+              }else if(['abandoned','failed','timeout','reversed'].includes(String(previous.status||'').toLowerCase())){
+                await pool.query("UPDATE poultry_payments SET status='failed',gateway_response=COALESCE(gateway_response,'{}'::jsonb)||$2::jsonb WHERE id=$1 AND status='pending'",[old.payment_id,JSON.stringify({verificationStatus:previous.status,closedAfterRetry:true})]);
+                await pool.query("UPDATE poultry_subscriptions SET status='cancelled',updated_at=NOW() WHERE id=$1 AND status='pending'",[old.subscription_id]);
+              }else if(oldMode!==mode){
+                return sendError(res,409,'Your previous Paystack payment is still pending in '+oldMode+' mode. It must be resolved before a new Live checkout can start.');
+              }else{
+                return sendError(res,409,'Your existing Paystack payment is still pending, but its checkout link is missing. Contact the Super Admin to investigate this transaction before paying again.');
+              }
             }
           }else{
             return sendError(res,409,'The previous Paystack payment is missing its payment-mode information. Contact the Super Admin before starting another payment.');
