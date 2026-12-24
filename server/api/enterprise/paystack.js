@@ -7,6 +7,8 @@ const periodEndSql="CASE billing_interval WHEN 'weekly' THEN NOW()+INTERVAL '1 w
 const json=(res,status,data)=>res.status(status).json(data);
 
 async function activateVerifiedPayment(pool,reference,verified,expectedMode){
+  // Production must never grant access from a test-mode transaction.
+  if(process.env.VERCEL_ENV==='production'&&expectedMode!=='live')return {ignored:true,wrongMode:true};
   if(verified.status!=='success'||verified.currency!=='NGN'||verified.reference!==reference||verified.domain!==expectedMode) return {ignored:true};
   const client=await pool.connect();
   try{
@@ -71,8 +73,11 @@ function secretForMode(mode){
   return secret;
 }
 async function currentMode(pool){
+  // The production site is always LIVE. Test mode remains available on preview deployments.
+  if(process.env.VERCEL_ENV==='production')return 'live';
   const result=await pool.query("SELECT setting_value FROM poultry_site_settings WHERE setting_key='paystackMode'");
-  return result.rows[0]?.setting_value==='live'?'live':'test';
+  const value=result.rows[0]?.setting_value;
+  return value==='live'||value==='\"live\"'?'live':'test';
 }
 async function verifyWithPaystack(reference,mode='test'){
   const secret=secretForMode(mode);
@@ -160,7 +165,7 @@ export default async function handler(req,res){
       try{secretForMode('test');testConfigured=true;}catch(e){testKeyError=e.message;}
       try{secretForMode('live');liveConfigured=true;}catch(e){liveKeyError=e.message;}
       res.setHeader('Cache-Control','no-store, max-age=0');
-      return json(res,200,{mode,testConfigured,liveConfigured,testKeyError,liveKeyError,checkoutModeLabel:mode==='live'?'LIVE — real customer payments':'TEST — no real customer charges'});
+      return json(res,200,{mode,testConfigured,liveConfigured,testKeyError,liveKeyError,productionLocked:process.env.VERCEL_ENV==='production',checkoutModeLabel:mode==='live'?'LIVE — real customer payments':'TEST — no real customer charges'});
     }
     if(req.method==='PATCH'){
       const user=await getSession(req);
@@ -168,6 +173,7 @@ export default async function handler(req,res){
       if(user.role!=='super_admin')return sendError(res,403,'Only the Super Admin can change payment mode.');
       const mode=text(req.body?.mode);
       if(!['test','live'].includes(mode))return sendError(res,400,'Choose Test Mode or Live Mode.');
+      if(process.env.VERCEL_ENV==='production'&&mode!=='live')return sendError(res,409,'Production checkout is locked to Paystack LIVE mode. Use a preview deployment for test transactions.');
       try{secretForMode(mode);}catch(error){return sendError(res,409,error.message);}
       await pool.query("INSERT INTO poultry_site_settings(setting_key,setting_value) VALUES('paystackMode',$1::jsonb) ON CONFLICT(setting_key) DO UPDATE SET setting_value=EXCLUDED.setting_value,updated_at=NOW()",[JSON.stringify(mode)]);
       return json(res,200,{ok:true,mode});
@@ -288,15 +294,20 @@ export default async function handler(req,res){
           const oldMode=old.gateway_response?.mode;
           const oldUrl=old.gateway_response?.authorizationUrl;
           if(oldMode===mode&&oldUrl){
-            return json(res,200,{authorizationUrl:oldUrl,reference:old.payment_reference,resumed:true});
+            return json(res,200,{authorizationUrl:oldUrl,reference:old.payment_reference,resumed:true,mode,livePayment:mode==='live'});
           }
           if(oldMode&&old.payment_reference){
             const previous=await verifyWithPaystack(old.payment_reference,oldMode);
-            if(previous.status==='success'){
-              await activateVerifiedPayment(pool,old.payment_reference,previous,oldMode);
-              return sendError(res,409,'Your previous Paystack payment was successful. Refresh your dashboard to see the activated subscription.');
-            }
-            if(['abandoned','failed'].includes(String(previous.status||'').toLowerCase())){
+            if(oldMode==='test'&&mode==='live'&&process.env.VERCEL_ENV==='production'){
+              // Retire an old preview/test checkout so it cannot block a real production checkout.
+              // Test transactions never activate production subscriptions.
+              await pool.query("UPDATE poultry_payments SET status=CASE WHEN status='pending' THEN 'failed' ELSE status END,gateway_response=COALESCE(gateway_response,'{}'::jsonb)||$2::jsonb WHERE id=$1",[old.payment_id,JSON.stringify({testCheckoutRetired:true,providerStatus:previous.status,retiredWhenStartingLiveCheckout:true})]);
+              await pool.query("UPDATE poultry_subscriptions SET status='cancelled',updated_at=NOW() WHERE id=$1 AND status='pending'",[old.subscription_id]);
+            }else if(previous.status==='success'){
+              const outcome=await activateVerifiedPayment(pool,old.payment_reference,previous,oldMode);
+              if(outcome.activated)return sendError(res,409,'Your previous Paystack payment was successful. Refresh your dashboard to see the activated subscription.');
+              return sendError(res,409,'The previous payment belongs to TEST mode and cannot activate a production subscription. Start a new LIVE checkout.');
+            }else if(['abandoned','failed','timeout','reversed'].includes(String(previous.status||'').toLowerCase())){
               await pool.query("UPDATE poultry_payments SET status='failed',gateway_response=COALESCE(gateway_response,'{}'::jsonb)||$2::jsonb WHERE id=$1 AND status='pending'",[old.payment_id,JSON.stringify({verificationStatus:previous.status,closedAfterRetry:true})]);
               await pool.query("UPDATE poultry_subscriptions SET status='cancelled',updated_at=NOW() WHERE id=$1 AND status='pending'",[old.subscription_id]);
             }else if(oldMode!==mode){
