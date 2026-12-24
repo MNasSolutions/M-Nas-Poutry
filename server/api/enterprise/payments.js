@@ -24,6 +24,7 @@ export default async function handler(req,res){
      pool.query(`SELECT pay.*,COALESCE(s.billing_interval,active_sub.billing_interval) AS billing_interval,
       COALESCE(s.status,active_sub.status) AS subscription_status,o.name AS organisation_name,u.email AS customer_email,
       COALESCE(p.name,active_plan.name) AS plan_name,
+      COALESCE(NULLIF(pay.gateway_response->>'verifiedAmountKobo','')::numeric/100,pay.amount_ngn) AS amount_ngn,
       COALESCE(s.id,active_sub.id) AS linked_subscription_id,
       CASE WHEN active_sub.id IS NOT NULL AND pay.status='verified' AND pay.id=(
        SELECT current_pay.id FROM poultry_payments current_pay
@@ -49,10 +50,12 @@ export default async function handler(req,res){
      pool.query(`SELECT s.id,s.status,s.billing_interval,s.monthly_price_ngn,s.starts_at,s.current_period_ends_at,s.created_at,EXISTS(SELECT 1 FROM poultry_payments vp WHERE vp.subscription_id=s.id AND vp.gateway='paystack' AND vp.status='verified') AS has_verified_payment,latest_pay.payment_reference AS latest_paystack_reference,latest_pay.status AS latest_paystack_status,o.id AS organisation_id,o.name AS organisation_name,u.email AS customer_email,p.name AS plan_name FROM poultry_subscriptions s JOIN poultry_organisations o ON o.id=s.organisation_id LEFT JOIN poultry_users u ON u.id=o.created_by LEFT JOIN poultry_inventory_plans p ON p.id=s.plan_id LEFT JOIN LATERAL (SELECT payment_reference,status FROM poultry_payments WHERE subscription_id=s.id AND gateway='paystack' ORDER BY created_at DESC LIMIT 1) latest_pay ON TRUE ORDER BY s.created_at DESC LIMIT 300`),
      pool.query("SELECT setting_value FROM poultry_site_settings WHERE setting_key='autoApproveSubscriptions'"),
      pool.query(`WITH current_paid AS (
-      SELECT DISTINCT ON (s.id) s.id,pay.amount_ngn,pay.verified_at
+      SELECT DISTINCT ON (s.id) s.id,
+       COALESCE(NULLIF(pay.gateway_response->>'verifiedAmountKobo','')::numeric/100,pay.amount_ngn) AS amount_ngn,
+       pay.verified_at
       FROM poultry_subscriptions s
       JOIN LATERAL (
-       SELECT amount_ngn,verified_at FROM poultry_payments
+       SELECT amount_ngn,verified_at,gateway_response FROM poultry_payments
        WHERE subscription_id=s.id AND gateway='paystack' AND status='verified'
        ORDER BY verified_at DESC NULLS LAST,created_at DESC LIMIT 1
       ) pay ON TRUE
