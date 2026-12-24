@@ -30,7 +30,7 @@ export default async function handler(req,res){
        SELECT current_pay.id FROM poultry_payments current_pay
        WHERE current_pay.gateway='paystack' AND current_pay.status='verified'
         AND (current_pay.subscription_id=active_sub.id OR
-          (current_pay.subscription_id IS NULL AND current_pay.organisation_id=o.id))
+          (current_pay.organisation_id=o.id AND current_pay.created_at>=active_sub.created_at-INTERVAL '5 minutes'))
        ORDER BY current_pay.verified_at DESC NULLS LAST,current_pay.created_at DESC LIMIT 1
       ) THEN TRUE ELSE FALSE END AS is_current_subscription_payment
       FROM poultry_payments pay JOIN poultry_organisations o ON o.id=pay.organisation_id
@@ -56,7 +56,8 @@ export default async function handler(req,res){
       FROM poultry_subscriptions s
       JOIN LATERAL (
        SELECT amount_ngn,verified_at,gateway_response FROM poultry_payments
-       WHERE subscription_id=s.id AND gateway='paystack' AND status='verified'
+       WHERE organisation_id=s.organisation_id AND gateway='paystack' AND status='verified'
+        AND (subscription_id=s.id OR created_at>=s.created_at-INTERVAL '5 minutes')
        ORDER BY verified_at DESC NULLS LAST,created_at DESC LIMIT 1
       ) pay ON TRUE
       WHERE s.status='active'
