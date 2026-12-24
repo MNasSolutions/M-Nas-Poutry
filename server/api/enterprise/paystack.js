@@ -87,6 +87,46 @@ async function verifyWithPaystack(reference,mode='test'){
   return result.data;
 }
 
+async function refreshVerifiedPaystackAmounts(pool){
+  // Backfill the original Paystack charge (including customer fees) for existing
+  // active subscriptions. This runs only while the stored provider amount is missing.
+  const result=await pool.query(`SELECT pay.id,pay.payment_reference,pay.amount_ngn,pay.gateway_response
+    FROM poultry_subscriptions sub
+    JOIN LATERAL (
+      SELECT p.id,p.payment_reference,p.amount_ngn,p.gateway_response
+      FROM poultry_payments p
+      WHERE p.organisation_id=sub.organisation_id AND p.gateway='paystack' AND p.status='verified'
+       AND (p.subscription_id=sub.id OR p.created_at>=sub.created_at-INTERVAL '5 minutes')
+      ORDER BY p.verified_at DESC NULLS LAST,p.created_at DESC LIMIT 1
+    ) pay ON TRUE
+    WHERE sub.status='active'
+      AND NOT (COALESCE(pay.gateway_response,'{}'::jsonb) ? 'verifiedAmountKobo')
+    LIMIT 30`);
+  for(const payment of result.rows){
+    try{
+      const recorded=payment.gateway_response?.verifiedMode||payment.gateway_response?.mode;
+      const mode=process.env.VERCEL_ENV==='production'?'live':(recorded==='live'?'live':recorded==='test'?'test':await currentMode(pool));
+      const verified=await verifyWithPaystack(payment.payment_reference,mode);
+      if(verified.status!=='success'||verified.currency!=='NGN'||verified.reference!==payment.payment_reference||verified.domain!==mode)continue;
+      const expected=Math.round(Number(payment.amount_ngn)*100);
+      const requested=Number(verified.requested_amount);
+      const matched=Number.isFinite(requested)&&requested>0?requested:Number(verified.amount);
+      if(matched!==expected)continue;
+      await pool.query(`UPDATE poultry_payments
+        SET gateway_response=COALESCE(gateway_response,'{}'::jsonb)||$2::jsonb,
+            verified_at=COALESCE(verified_at,NOW())
+        WHERE id=$1 AND status='verified'`,[payment.id,JSON.stringify({
+          verifiedAmountKobo:Number(verified.amount),
+          requestedAmountKobo:Number.isFinite(requested)&&requested>0?requested:null,
+          currency:verified.currency,verifiedMode:mode,providerStatus:verified.status,
+          providerPaidAt:verified.paid_at||null
+        })]);
+    }catch(error){
+      console.warn('Could not refresh verified Paystack amount:',payment.payment_reference,error.message);
+    }
+  }
+}
+
 function webhookSecretsForMode(mode){
   const prefix=mode==='live'?'PAYSTACK_LIVE':'PAYSTACK_TEST';
   return [
@@ -161,6 +201,7 @@ export default async function handler(req,res){
       if(!user)return sendError(res,401,'Please sign in.');
       if(user.role!=='super_admin')return sendError(res,403,'Only the Super Admin can view payment mode settings.');
       const mode=await currentMode(pool);
+      await refreshVerifiedPaystackAmounts(pool);
       let testConfigured=false,liveConfigured=false,testKeyError=null,liveKeyError=null;
       try{secretForMode('test');testConfigured=true;}catch(e){testKeyError=e.message;}
       try{secretForMode('live');liveConfigured=true;}catch(e){liveKeyError=e.message;}
@@ -343,7 +384,7 @@ export default async function handler(req,res){
       }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
       try{
         
-        const callback='https://mnaspoultry.vercel.app/api/enterprise/paystack';
+        const callback='https://mnasagrisphere.vercel.app/api/enterprise/paystack';
         const response=await fetch('https://api.paystack.co/transaction/initialize',{method:'POST',headers:{Authorization:'Bearer '+secret,'Content-Type':'application/json'},body:JSON.stringify({email,amount:String(Math.round(amount*100)),currency:'NGN',reference,callback_url:callback,channels:['card','bank','bank_transfer','ussd'],metadata:{organisationId:orgId,subscriptionId,paymentId,planName:plan.rows[0].name,billingInterval:interval,custom_fields:[{display_name:'M Nas Poultry Subscription',variable_name:'subscription',value:plan.rows[0].name+' '+interval}]}}),signal:AbortSignal.timeout(12000)});
         const initialized=await response.json();
         if(!response.ok||!initialized.status||!initialized.data?.authorization_url)throw new Error(initialized.message||'Paystack could not initialize checkout.');
