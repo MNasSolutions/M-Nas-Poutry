@@ -73,11 +73,13 @@ function secretForMode(mode){
   return secret;
 }
 async function currentMode(pool){
-  // The production site is always LIVE. Test mode remains available on preview deployments.
-  if(process.env.VERCEL_ENV==='production')return 'live';
+  // Production defaults to LIVE, but the Super Admin may explicitly select TEST.
+  // Test transactions in Production are never allowed to activate subscriptions.
   const result=await pool.query("SELECT setting_value FROM poultry_site_settings WHERE setting_key='paystackMode'");
   const value=result.rows[0]?.setting_value;
-  return value==='live'||value==='\"live\"'?'live':'test';
+  if(value==='live'||value==='"live"')return 'live';
+  if(value==='test'||value==='"test"')return 'test';
+  return process.env.VERCEL_ENV==='production'?'live':'test';
 }
 async function verifyWithPaystack(reference,mode='test'){
   const secret=secretForMode(mode);
@@ -206,7 +208,7 @@ export default async function handler(req,res){
       try{secretForMode('test');testConfigured=true;}catch(e){testKeyError=e.message;}
       try{secretForMode('live');liveConfigured=true;}catch(e){liveKeyError=e.message;}
       res.setHeader('Cache-Control','no-store, max-age=0');
-      return json(res,200,{mode,testConfigured,liveConfigured,testKeyError,liveKeyError,productionLocked:process.env.VERCEL_ENV==='production',checkoutModeLabel:mode==='live'?'LIVE — real customer payments':'TEST — no real customer charges'});
+      return json(res,200,{mode,testConfigured,liveConfigured,testKeyError,liveKeyError,productionLocked:false,productionEnvironment:process.env.VERCEL_ENV==='production',checkoutModeLabel:mode==='live'?'LIVE — real customer payments':'TEST — no real customer charges'});
     }
     if(req.method==='PATCH'){
       const user=await getSession(req);
@@ -214,7 +216,8 @@ export default async function handler(req,res){
       if(user.role!=='super_admin')return sendError(res,403,'Only the Super Admin can change payment mode.');
       const mode=text(req.body?.mode);
       if(!['test','live'].includes(mode))return sendError(res,400,'Choose Test Mode or Live Mode.');
-      if(process.env.VERCEL_ENV==='production'&&mode!=='live')return sendError(res,409,'Production checkout is locked to Paystack LIVE mode. Use a preview deployment for test transactions.');
+      // Production may be switched to TEST by the Super Admin. Test transactions
+      // remain blocked from subscription activation by activateVerifiedPayment.
       try{secretForMode(mode);}catch(error){return sendError(res,409,error.message);}
       await pool.query("INSERT INTO poultry_site_settings(setting_key,setting_value) VALUES('paystackMode',$1::jsonb) ON CONFLICT(setting_key) DO UPDATE SET setting_value=EXCLUDED.setting_value,updated_at=NOW()",[JSON.stringify(mode)]);
       return json(res,200,{ok:true,mode});
