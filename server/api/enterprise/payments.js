@@ -85,12 +85,20 @@ export default async function handler(req,res){
    // one hour/one day respectively. The same threshold drives the banner.
    const expiryLeadInterval = `CASE lower(COALESCE(s.billing_interval,'monthly'))
      WHEN 'weekly' THEN INTERVAL '2 days'
-     WHEN 'monthly' THEN INTERVAL '5 days'
-     WHEN 'yearly' THEN INTERVAL '1 month'
-     WHEN 'minutes' THEN CASE WHEN COALESCE(s.billing_duration_value,1)<=5 THEN INTERVAL '1 minute' ELSE INTERVAL '5 minutes' END
-     WHEN 'hours' THEN INTERVAL '1 hour'
-     WHEN 'days' THEN INTERVAL '1 day'
+     WHEN 'week' THEN INTERVAL '2 days'
      WHEN 'weeks' THEN INTERVAL '2 days'
+     WHEN 'monthly' THEN INTERVAL '5 days'
+     WHEN 'month' THEN INTERVAL '5 days'
+     WHEN 'months' THEN INTERVAL '5 days'
+     WHEN 'yearly' THEN INTERVAL '1 month'
+     WHEN 'year' THEN INTERVAL '1 month'
+     WHEN 'years' THEN INTERVAL '1 month'
+     WHEN 'minutes' THEN CASE WHEN COALESCE(s.billing_duration_value,1)<=1 THEN INTERVAL '1 minute' ELSE INTERVAL '5 minutes' END
+     WHEN 'minute' THEN CASE WHEN COALESCE(s.billing_duration_value,1)<=1 THEN INTERVAL '1 minute' ELSE INTERVAL '5 minutes' END
+     WHEN 'hours' THEN INTERVAL '1 hour'
+     WHEN 'hour' THEN INTERVAL '1 hour'
+     WHEN 'days' THEN INTERVAL '1 day'
+     WHEN 'day' THEN INTERVAL '1 day'
      ELSE INTERVAL '5 days' END`;
    await pool.query(`INSERT INTO poultry_customer_subscription_notifications
     (organisation_id,subscription_id,type,title,message)
