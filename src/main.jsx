@@ -41,20 +41,22 @@ useEffect(()=>{
   if(busy||!navigator.onLine)return;
   busy=true;
   try{
-   const response=await fetch('/api/enterprise/paystack',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'sync_pending',organisationId:activeOrg.id})});
-   const result=await readJson(response);
-   if(!response.ok)throw new Error(result.error||'Automatic payment verification is temporarily unavailable.');
+   // Payment verification is helpful, but a temporary Paystack/API failure
+   // must never prevent the subscription expiry banner from refreshing.
+   try{
+    const response=await fetch('/api/enterprise/paystack',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'sync_pending',organisationId:activeOrg.id})});
+    if(!response.ok){const result=await readJson(response);console.warn('Automatic Paystack verification:',result.error||response.status);}
+   }catch(syncError){console.warn('Automatic Paystack verification:',syncError);}
    if(!alive)return;
-   // Always refresh authoritative subscription state. The webhook may have
-    // activated the payment before this poll, when activatedCount is zero.
-    const fresh=await fetch('/api/enterprise/payments?organisationId='+encodeURIComponent(activeOrg.id),{cache:'no-store'});
-    const data=await readJson(fresh);
-    if(fresh.ok&&alive){
-     setSubscriptionData(v=>({...v,plans:data.plans||[],payments:data.payments||[],subscriptions:data.subscriptions||v.subscriptions,subscription:data.subscription||null,expiryAlert:data.expiryAlert||null}));setNotificationItems((data.notifications||[]).map(n=>({id:n.id,title:n.title,body:n.message,createdAt:n.created_at,read:!!n.read_at,kind:'customer'})));setNotificationUnread(Number(data.notificationUnread)||0);
-     // Background reconciliation must never change the page the customer is using.
-     // Update subscription data silently; keep the user's current workspace/page.
-    }
-   }catch(error){console.warn('Automatic subscription verification:',error);}
+   const fresh=await fetch('/api/enterprise/payments?organisationId='+encodeURIComponent(activeOrg.id),{cache:'no-store'});
+   const data=await readJson(fresh);
+   if(!fresh.ok)throw new Error(data.error||'Could not refresh subscription status.');
+   if(!alive)return;
+   setSubscriptionData(v=>({...v,plans:data.plans||v.plans,payments:data.payments||v.payments,subscriptions:data.subscriptions||v.subscriptions,subscription:data.subscription||null,expiryAlert:data.expiryAlert||null}));
+   setNotificationItems((data.notifications||[]).map(n=>({id:n.id,title:n.title,body:n.message,createdAt:n.created_at,read:!!n.read_at,kind:'customer'})));
+   setNotificationUnread(Number(data.notificationUnread)||0);
+   // Silent refresh only: preserve the customer's current page and form state.
+  }catch(error){console.warn('Subscription status/expiry alert refresh failed:',error);}
   finally{busy=false;}
  };
  reconcile();
