@@ -44,8 +44,8 @@ export default async function handler(req,res){
        ORDER BY sub.updated_at DESC,sub.created_at DESC LIMIT 1
       ) active_sub ON TRUE
       LEFT JOIN poultry_inventory_plans active_plan ON active_plan.id=active_sub.plan_id
-      WHERE pay.gateway='paystack'
-      ORDER BY pay.created_at DESC LIMIT 300`),
+      WHERE pay.gateway IS DISTINCT FROM 'demo'
+      ORDER BY pay.created_at DESC LIMIT 500`),
      pool.query("SELECT id,code,name,monthly_price_ngn,discount_price_ngn,discount_label,duration_value,duration_unit,max_items,max_warehouses,features FROM poultry_inventory_plans WHERE is_active=TRUE ORDER BY sort_order,monthly_price_ngn"),
      pool.query(`SELECT s.id,s.status,s.billing_interval,s.monthly_price_ngn,s.starts_at,s.current_period_ends_at,s.created_at,EXISTS(SELECT 1 FROM poultry_payments vp WHERE vp.subscription_id=s.id AND vp.gateway='paystack' AND vp.status='verified') AS has_verified_payment,latest_pay.payment_reference AS latest_paystack_reference,latest_pay.status AS latest_paystack_status,o.id AS organisation_id,o.name AS organisation_name,u.email AS customer_email,p.name AS plan_name FROM poultry_subscriptions s JOIN poultry_organisations o ON o.id=s.organisation_id LEFT JOIN poultry_users u ON u.id=o.created_by LEFT JOIN poultry_inventory_plans p ON p.id=s.plan_id LEFT JOIN LATERAL (SELECT payment_reference,status FROM poultry_payments WHERE subscription_id=s.id AND gateway='paystack' ORDER BY created_at DESC LIMIT 1) latest_pay ON TRUE ORDER BY s.created_at DESC LIMIT 300`),
      pool.query("SELECT setting_value FROM poultry_site_settings WHERE setting_key='autoApproveSubscriptions'"),
@@ -79,24 +79,24 @@ export default async function handler(req,res){
     pool.query("SELECT id,subscription_id,gateway,payment_reference,amount_ngn,status,created_at,verified_at FROM poultry_payments WHERE organisation_id=$1 AND gateway='paystack' ORDER BY created_at DESC LIMIT 30",[orgId])
    ]);
    const currentSubscription=subscription.rows[0]||null;
-   if(currentSubscription){
-    // Create one reminder per subscription, shortly before expiry. The reminder
-    // window scales with the configured term (10% of the term, capped at 24h).
-    await pool.query(`INSERT INTO poultry_customer_subscription_notifications
-      (organisation_id,subscription_id,type,title,message)
-      SELECT s.organisation_id,s.id,'expiring','Subscription expiring soon',
-       'Your '||p.name||' subscription will expire at '||to_char(s.current_period_ends_at AT TIME ZONE 'UTC','DD Mon YYYY HH24:MI')||' UTC. Renew before it expires to keep your premium access.'
-      FROM poultry_subscriptions s JOIN poultry_inventory_plans p ON p.id=s.plan_id
-      WHERE s.id=$1 AND s.status='active' AND s.current_period_ends_at>NOW()
-       AND s.current_period_ends_at<=NOW()+LEAST(INTERVAL '24 hours',GREATEST(INTERVAL '30 seconds',(s.current_period_ends_at-COALESCE(s.starts_at,s.created_at))/10))
-      ON CONFLICT(subscription_id,type) DO NOTHING`,[currentSubscription.id]);
-    if(currentSubscription.status==='expired'){
-     await pool.query(`INSERT INTO poultry_customer_subscription_notifications
-      (organisation_id,subscription_id,type,title,message)
-      VALUES($1,$2,'expired','Subscription expired','Your subscription has expired. Premium features are now restricted. Choose an available plan and complete Paystack payment to restore access.')
-      ON CONFLICT(subscription_id,type) DO NOTHING`,[orgId,currentSubscription.id]);
-    }
-   }
+   // Generate expiry reminders for every subscription in this organisation,
+   // not only the single subscription currently displayed. This ensures an
+   // expired plan is still announced when a newer checkout is pending.
+   await pool.query(`INSERT INTO poultry_customer_subscription_notifications
+    (organisation_id,subscription_id,type,title,message)
+    SELECT s.organisation_id,s.id,'expiring','Subscription expiring soon',
+     'Your '||p.name||' subscription will expire at '||to_char(s.current_period_ends_at AT TIME ZONE 'UTC','DD Mon YYYY HH24:MI')||' UTC. Renew before it expires to keep your premium access.'
+    FROM poultry_subscriptions s JOIN poultry_inventory_plans p ON p.id=s.plan_id
+    WHERE s.organisation_id=$1 AND s.status='active' AND s.current_period_ends_at>NOW()
+     AND s.current_period_ends_at<=NOW()+LEAST(INTERVAL '24 hours',GREATEST(INTERVAL '30 seconds',(s.current_period_ends_at-COALESCE(s.starts_at,s.created_at))/10))
+    ON CONFLICT(subscription_id,type) DO NOTHING`,[orgId]);
+   await pool.query(`INSERT INTO poultry_customer_subscription_notifications
+    (organisation_id,subscription_id,type,title,message)
+    SELECT s.organisation_id,s.id,'expired','Subscription expired',
+     'Your '||p.name||' subscription has expired. Premium features are now restricted. Choose an available plan and complete Paystack payment to restore access.'
+    FROM poultry_subscriptions s JOIN poultry_inventory_plans p ON p.id=s.plan_id
+    WHERE s.organisation_id=$1 AND s.status='expired'
+    ON CONFLICT(subscription_id,type) DO NOTHING`,[orgId]);
    const customerNotifications=await pool.query(`SELECT id,type,title,message,created_at,read_at
     FROM poultry_customer_subscription_notifications WHERE organisation_id=$1
     ORDER BY created_at DESC LIMIT 30`,[orgId]);
