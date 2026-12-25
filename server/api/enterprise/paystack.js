@@ -371,9 +371,17 @@ export default async function handler(req,res){
           return sendError(res,409,'A previous subscription payment needs Super Admin review. Ask the Super Admin to review it before starting another payment.');
         }
       }
-      const durationValue=Number(plan.rows[0].duration_value||1),interval=String(plan.rows[0].duration_unit||'months');
-      if(!Number.isInteger(durationValue)||durationValue<1||durationValue>36500||!['minutes','hours','days','weeks','months','years'].includes(interval))return sendError(res,400,'The selected plan has an invalid subscription duration.');
-      const amount=Number(plan.rows[0].discount_price_ngn??plan.rows[0].monthly_price_ngn);
+      const billingInterval=text(req.body?.billingInterval)||'monthly';
+      if(!['weekly','monthly','yearly'].includes(billingInterval))return sendError(res,400,'Choose weekly, monthly or yearly billing.');
+      const configuredValue=Number(plan.rows[0].duration_value||1),configuredUnit=String(plan.rows[0].duration_unit||'months');
+      if(!Number.isInteger(configuredValue)||configuredValue<1||configuredValue>36500||!['minutes','hours','days','weeks','months','years'].includes(configuredUnit))return sendError(res,400,'The selected plan has an invalid subscription duration.');
+      // Short durations remain an internal TEST-mode tool for Super Admin checks;
+      // customers only choose weekly, monthly or yearly billing.
+      const useShortTestDuration=mode==='test'&&['minutes','hours','days'].includes(configuredUnit);
+      const durationValue=useShortTestDuration?configuredValue:1;
+      const interval=useShortTestDuration?configuredUnit:billingInterval;
+      const baseAmount=Number(plan.rows[0].discount_price_ngn??plan.rows[0].monthly_price_ngn);
+      const amount=billingInterval==='weekly'?Math.ceil(baseAmount/4):billingInterval==='yearly'?baseAmount*12:baseAmount;
       if(!Number.isFinite(amount)||amount<=0)return sendError(res,400,'The selected plan has an invalid price.');
       const email=text(user.email).toLowerCase();
       const reference='MNP-'+crypto.randomUUID().replace(/-/g,'').toUpperCase();
