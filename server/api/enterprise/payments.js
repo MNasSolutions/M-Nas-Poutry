@@ -74,7 +74,7 @@ export default async function handler(req,res){
    const membership=await pool.query("SELECT role FROM poultry_organisation_members WHERE organisation_id=$1 AND user_id=$2",[orgId,user.id]);
    if(!membership.rowCount)return sendError(res,403,'You are not a member of this organisation.');
    const [plans,subscription,payments]=await Promise.all([
-    pool.query("SELECT id,code,name,monthly_price_ngn,discount_price_ngn,discount_label,max_items,max_warehouses,features FROM poultry_inventory_plans WHERE is_active=TRUE ORDER BY sort_order,monthly_price_ngn"),
+    pool.query("SELECT id,code,name,monthly_price_ngn,discount_price_ngn,discount_label,duration_value,duration_unit,max_items,max_warehouses,features FROM poultry_inventory_plans WHERE is_active=TRUE ORDER BY sort_order,monthly_price_ngn"),
     pool.query(`SELECT s.*,p.name AS plan_name,p.code AS plan_code FROM poultry_subscriptions s JOIN poultry_inventory_plans p ON p.id=s.plan_id WHERE s.organisation_id=$1 AND NOT EXISTS (SELECT 1 FROM poultry_payments pay WHERE pay.subscription_id=s.id AND pay.gateway='demo') ORDER BY CASE WHEN s.status='active' THEN 0 WHEN s.status='pending' THEN 1 ELSE 2 END,s.created_at DESC LIMIT 1`,[orgId]),
     pool.query("SELECT id,subscription_id,gateway,payment_reference,amount_ngn,status,created_at,verified_at FROM poultry_payments WHERE organisation_id=$1 AND gateway='paystack' ORDER BY created_at DESC LIMIT 30",[orgId])
    ]);
