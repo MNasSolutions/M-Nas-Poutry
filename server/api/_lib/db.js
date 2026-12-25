@@ -79,7 +79,9 @@ export async function ensureSchema(){
     ADD COLUMN IF NOT EXISTS trial_days INTEGER NOT NULL DEFAULT 0,
     ADD COLUMN IF NOT EXISTS features JSONB NOT NULL DEFAULT '[]'::jsonb,
     ADD COLUMN IF NOT EXISTS sort_order INTEGER NOT NULL DEFAULT 0,
-    ADD COLUMN IF NOT EXISTS description TEXT NOT NULL DEFAULT ''`);
+    ADD COLUMN IF NOT EXISTS description TEXT NOT NULL DEFAULT '',
+    ADD COLUMN IF NOT EXISTS duration_value INTEGER NOT NULL DEFAULT 1,
+    ADD COLUMN IF NOT EXISTS duration_unit TEXT NOT NULL DEFAULT 'months'`);
   await p.query(`UPDATE poultry_inventory_plans SET description=CASE
     WHEN code LIKE '%starter%' THEN 'For individual farmers and small farms. Manage essential farm records, daily production, expenses, sales and basic inventory in one organised workspace.'
     WHEN code LIKE '%growth%' THEN 'For expanding farms and growing businesses. Build on essential farm tools with expanded inventory, additional warehouses, stock movement tracking and richer performance reports.'
@@ -149,9 +151,11 @@ export async function ensureSchema(){
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   )`);
-  // Support weekly, monthly and yearly billing for existing and new subscriptions.
+  // Store each subscription's exact duration; existing rows default to one unit.
+  await p.query(`ALTER TABLE poultry_subscriptions ADD COLUMN IF NOT EXISTS billing_duration_value INTEGER NOT NULL DEFAULT 1`);
   await p.query(`ALTER TABLE poultry_subscriptions DROP CONSTRAINT IF EXISTS poultry_subscriptions_billing_interval_check`);
-  await p.query(`ALTER TABLE poultry_subscriptions ADD CONSTRAINT poultry_subscriptions_billing_interval_check CHECK(billing_interval IN ('weekly','monthly','yearly'))`);
+  await p.query(`ALTER TABLE poultry_subscriptions ADD CONSTRAINT poultry_subscriptions_billing_interval_check CHECK(billing_interval IN ('minutes','hours','days','weekly','weeks','monthly','months','yearly','years'))`);
+  await p.query(`UPDATE poultry_subscriptions SET billing_interval=CASE billing_interval WHEN 'weekly' THEN 'weeks' WHEN 'monthly' THEN 'months' WHEN 'yearly' THEN 'years' ELSE billing_interval END`);
   await p.query(`CREATE INDEX IF NOT EXISTS poultry_subscriptions_org_status_idx
     ON poultry_subscriptions(organisation_id,status)`);
 
