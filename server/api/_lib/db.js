@@ -202,6 +202,19 @@ export async function ensureSchema(){
   )`);
   await p.query(`CREATE INDEX IF NOT EXISTS poultry_subscription_notifications_created_idx
     ON poultry_subscription_notifications(created_at DESC)`);
+  await p.query(`CREATE TABLE IF NOT EXISTS poultry_customer_subscription_notifications(
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    organisation_id UUID NOT NULL REFERENCES poultry_organisations(id) ON DELETE CASCADE,
+    subscription_id UUID NOT NULL REFERENCES poultry_subscriptions(id) ON DELETE CASCADE,
+    type TEXT NOT NULL CHECK(type IN ('expiring','expired')),
+    title TEXT NOT NULL,
+    message TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    read_at TIMESTAMPTZ,
+    UNIQUE(subscription_id,type)
+  )`);
+  await p.query(`CREATE INDEX IF NOT EXISTS poultry_customer_subscription_notifications_org_idx
+    ON poultry_customer_subscription_notifications(organisation_id,created_at DESC)`);
 
   await p.query(`CREATE TABLE IF NOT EXISTS poultry_farm_data(
     farm_id UUID PRIMARY KEY REFERENCES poultry_farms(id) ON DELETE CASCADE,
