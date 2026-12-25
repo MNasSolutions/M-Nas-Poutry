@@ -12,7 +12,7 @@ export default async function handler(req,res){
   if(req.method==='GET'){
    const admin=user.role==='super_admin';
    const result=await db().query(`SELECT id,code,name,description,monthly_price_ngn,discount_price_ngn,discount_label,
-    max_items,max_warehouses,is_custom,is_active,trial_days,features,sort_order,created_at,updated_at
+    max_items,max_warehouses,is_custom,is_active,trial_days,duration_value,duration_unit,features,sort_order,created_at,updated_at
     FROM poultry_inventory_plans ${admin?'':'WHERE is_active=TRUE'} ORDER BY sort_order ASC,monthly_price_ngn ASC,name ASC`);
    let subscription=null;
    const orgId=String(req.query?.organisationId||'');
@@ -37,15 +37,15 @@ export default async function handler(req,res){
    const discount=b.discountPrice===''||b.discountPrice===null||b.discountPrice===undefined?null:Number(b.discountPrice);
    const maxItems=b.maxItems===''||b.maxItems===null?null:Number(b.maxItems);
    const maxWarehouses=b.maxWarehouses===''||b.maxWarehouses===null?null:Number(b.maxWarehouses);
-   const trialDays=Number(b.trialDays||0),sortOrder=Number(b.sortOrder||0);
+   const trialDays=Number(b.trialDays||0),durationValue=Number(b.durationValue||1),durationUnit=cleanText(b.durationUnit||'months',12),sortOrder=Number(b.sortOrder||0);
    const features=Array.isArray(b.features)?b.features.map(x=>cleanText(x,180)).filter(Boolean).slice(0,20):[];
-   if(!code||!name||!validMoney(price)||!Number.isInteger(trialDays)||trialDays<0||trialDays>365||!Number.isInteger(sortOrder))return sendError(res,400,'Enter a plan code, name, valid monthly price and trial duration.');
+   if(!code||!name||!validMoney(price)||!Number.isInteger(trialDays)||trialDays<0||trialDays>365||!Number.isInteger(durationValue)||durationValue<1||durationValue>36500||!['minutes','hours','days','weeks','months','years'].includes(durationUnit)||!Number.isInteger(sortOrder))return sendError(res,400,'Enter a plan code, name, valid monthly price and trial duration.');
    if(discount!==null&&(!validMoney(discount)||discount>price))return sendError(res,400,'Discounted price must be zero or greater and cannot exceed the normal monthly price.');
    if(maxItems!==null&&(!Number.isInteger(maxItems)||maxItems<1)||maxWarehouses!==null&&(!Number.isInteger(maxWarehouses)||maxWarehouses<1))return sendError(res,400,'Inventory and warehouse limits must be positive whole numbers or Unlimited.');
    const result=await db().query(`INSERT INTO poultry_inventory_plans
-    (code,name,description,monthly_price_ngn,discount_price_ngn,discount_label,max_items,max_warehouses,is_custom,is_active,trial_days,features,sort_order)
-    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13) RETURNING *`,
-    [code,name,description,price,discount,cleanText(b.discountLabel,60),maxItems,maxWarehouses,!!b.isCustom,b.isActive!==false,trialDays,JSON.stringify(features),sortOrder]);
+    (code,name,description,monthly_price_ngn,discount_price_ngn,discount_label,max_items,max_warehouses,is_custom,is_active,trial_days,duration_value,duration_unit,features,sort_order)
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb,$15) RETURNING *`,
+    [code,name,description,price,discount,cleanText(b.discountLabel,60),maxItems,maxWarehouses,!!b.isCustom,b.isActive!==false,trialDays,durationValue,durationUnit,JSON.stringify(features),sortOrder]);
    return res.status(201).json({plan:result.rows[0]});
   }
   if(req.method==='PATCH'){
@@ -60,19 +60,21 @@ export default async function handler(req,res){
    const maxItems=b.maxItems===undefined?old.max_items:(b.maxItems===''||b.maxItems===null?null:Number(b.maxItems));
    const maxWarehouses=b.maxWarehouses===undefined?old.max_warehouses:(b.maxWarehouses===''||b.maxWarehouses===null?null:Number(b.maxWarehouses));
    const trialDays=b.trialDays===undefined?Number(old.trial_days):Number(b.trialDays);
+   const durationValue=b.durationValue===undefined?Number(old.duration_value||1):Number(b.durationValue);
+   const durationUnit=b.durationUnit===undefined?(old.duration_unit||'months'):cleanText(b.durationUnit,12);
    const sortOrder=b.sortOrder===undefined?Number(old.sort_order):Number(b.sortOrder);
    const features=b.features===undefined?old.features:(Array.isArray(b.features)?b.features.map(x=>cleanText(x,180)).filter(Boolean).slice(0,20):null);
-   if(!validMoney(price)||discount!==null&&(!validMoney(discount)||discount>price)||!Number.isInteger(trialDays)||trialDays<0||trialDays>365||!Number.isInteger(sortOrder)||features===null)return sendError(res,400,'Check the monthly price, discount, trial, display order and feature list.');
+   if(!validMoney(price)||discount!==null&&(!validMoney(discount)||discount>price)||!Number.isInteger(trialDays)||trialDays<0||trialDays>365||!Number.isInteger(durationValue)||durationValue<1||durationValue>36500||!['minutes','hours','days','weeks','months','years'].includes(durationUnit)||!Number.isInteger(sortOrder)||features===null)return sendError(res,400,'Check the monthly price, discount, trial, display order and feature list.');
    if(maxItems!==null&&(!Number.isInteger(Number(maxItems))||Number(maxItems)<1)||maxWarehouses!==null&&(!Number.isInteger(Number(maxWarehouses))||Number(maxWarehouses)<1))return sendError(res,400,'Limits must be positive whole numbers or Unlimited.');
    const result=await db().query(`UPDATE poultry_inventory_plans SET
     code=$1,name=$2,description=$3,monthly_price_ngn=$4,discount_price_ngn=$5,discount_label=$6,
-    max_items=$7,max_warehouses=$8,is_custom=$9,is_active=$10,trial_days=$11,
-    features=$12::jsonb,sort_order=$13,updated_at=NOW()
-    WHERE id=$14 RETURNING *`,
+    max_items=$7,max_warehouses=$8,is_custom=$9,is_active=$10,trial_days=$11,duration_value=$12,duration_unit=$13,
+    features=$14::jsonb,sort_order=$15,updated_at=NOW()
+    WHERE id=$16 RETURNING *`,
     [cleanText(b.code??old.code,40).toLowerCase().replace(/[^a-z0-9_-]/g,'-'),cleanText(b.name??old.name,100),description,price,discount,
      cleanText(b.discountLabel??old.discount_label,60),maxItems,maxWarehouses,
      b.isCustom===undefined?old.is_custom:!!b.isCustom,b.isActive===undefined?old.is_active:!!b.isActive,
-     trialDays,JSON.stringify(features),sortOrder,id]);
+     trialDays,durationValue,durationUnit,JSON.stringify(features),sortOrder,id]);
    return res.status(200).json({plan:result.rows[0]});
   }
   if(req.method==='DELETE'){

@@ -3,7 +3,7 @@ import {getSession,sendError} from '../_lib/session.js';
 
 const textValue=(v,max=180)=>String(v??'').trim().slice(0,max);
 const money=v=>Number.isFinite(Number(v))&&Number(v)>=0;
-const periodEndSql="CASE billing_interval WHEN 'weekly' THEN NOW() + INTERVAL '1 week' WHEN 'yearly' THEN NOW() + INTERVAL '1 year' ELSE NOW() + INTERVAL '1 month' END";
+const periodEndSql="NOW() + (billing_duration_value::text || ' ' || billing_interval)::interval";
 
 export default async function handler(req,res){
  try{
@@ -148,7 +148,7 @@ export default async function handler(req,res){
      const paid=await pool.query("SELECT 1 FROM poultry_payments WHERE subscription_id=$1 AND gateway='paystack' AND status='verified' LIMIT 1",[subscriptionId]);
      if(!paid.rowCount)return sendError(res,409,'Cannot activate this subscription: Paystack has not verified a successful payment. Failed, abandoned or unpaid checkouts never grant access.');
     }
-    const changed=await pool.query(`UPDATE poultry_subscriptions SET status=$1,starts_at=CASE WHEN $1='active' THEN COALESCE(starts_at,NOW()) ELSE starts_at END,current_period_ends_at=CASE WHEN $1='active' AND (current_period_ends_at IS NULL OR current_period_ends_at<=NOW()) THEN CASE billing_interval WHEN 'weekly' THEN NOW()+INTERVAL '1 week' WHEN 'yearly' THEN NOW()+INTERVAL '1 year' ELSE NOW()+INTERVAL '1 month' END ELSE current_period_ends_at END,next_billing_at=CASE WHEN $1='active' AND (next_billing_at IS NULL OR next_billing_at<=NOW()) THEN CASE billing_interval WHEN 'weekly' THEN NOW()+INTERVAL '1 week' WHEN 'yearly' THEN NOW()+INTERVAL '1 year' ELSE NOW()+INTERVAL '1 month' END ELSE next_billing_at END,updated_at=NOW() WHERE id=$2 RETURNING id,status,current_period_ends_at`,[status,subscriptionId]);
+    const changed=await pool.query(`UPDATE poultry_subscriptions SET status=$1,starts_at=CASE WHEN $1='active' THEN COALESCE(starts_at,NOW()) ELSE starts_at END,current_period_ends_at=CASE WHEN $1='active' AND (current_period_ends_at IS NULL OR current_period_ends_at<=NOW()) THEN NOW() + (billing_duration_value::text || ' ' || billing_interval)::interval ELSE current_period_ends_at END,next_billing_at=CASE WHEN $1='active' AND (next_billing_at IS NULL OR next_billing_at<=NOW()) THEN NOW() + (billing_duration_value::text || ' ' || billing_interval)::interval ELSE next_billing_at END,updated_at=NOW() WHERE id=$2 RETURNING id,status,current_period_ends_at`,[status,subscriptionId]);
     if(!changed.rowCount)return sendError(res,404,'Subscription not found.');
     return res.status(200).json({subscription:changed.rows[0]});
    }
