@@ -16,7 +16,7 @@ async function activateVerifiedPayment(pool,reference,verified,expectedMode){
     const found=await client.query("SELECT * FROM poultry_payments WHERE payment_reference=$1 AND gateway='paystack' FOR UPDATE",[reference]);
     if(!found.rowCount){await client.query('ROLLBACK');return {ignored:true};}
     const payment=found.rows[0];
-    if(!['pending','verified','failed'].includes(payment.status)){await client.query('ROLLBACK');return {ignored:true};}
+    if(payment.status!=='pending'){await client.query('ROLLBACK');return {ignored:true,alreadyProcessed:payment.status==='verified'};}
     const recordedMode=payment.gateway_response?.mode||payment.gateway_response?.verifiedMode;
     if(recordedMode&&recordedMode!==expectedMode){await client.query('ROLLBACK');return {ignored:true};}
     const expected=Math.round(Number(payment.amount_ngn)*100);
@@ -27,7 +27,7 @@ async function activateVerifiedPayment(pool,reference,verified,expectedMode){
     const amountToMatch=Number.isFinite(requestedAmount)&&requestedAmount>0?requestedAmount:Number(verified.amount);
     if(amountToMatch!==expected){if(payment.status==='pending'){await client.query("UPDATE poultry_payments SET status='failed',gateway_response=COALESCE(gateway_response,'{}'::jsonb)||$2::jsonb WHERE id=$1",[payment.id,JSON.stringify({verificationError:'Amount mismatch',expectedAmount:expected,receivedAmount:verified.amount,requestedAmount:verified.requested_amount??null})]);await client.query('COMMIT');}else{await client.query('ROLLBACK');}return {amountMismatch:true,expectedAmount:expected,receivedAmount:verified.amount,requestedAmount:verified.requested_amount??null};}
     // Paystack success is always auto-approved after server-side verification.
-    const activated=await client.query(`UPDATE poultry_subscriptions SET status='active',starts_at=COALESCE(starts_at,NOW()),current_period_ends_at=CASE WHEN current_period_ends_at IS NULL OR current_period_ends_at<=NOW() THEN ${periodEndSql} ELSE current_period_ends_at END,next_billing_at=CASE WHEN next_billing_at IS NULL OR next_billing_at<=NOW() THEN ${periodEndSql} ELSE next_billing_at END,updated_at=NOW() WHERE id=$1 AND organisation_id=$2 AND status IN ('pending','active','cancelled') RETURNING id`,[payment.subscription_id,payment.organisation_id]);
+    const activated=await client.query(`UPDATE poultry_subscriptions SET status='active',starts_at=COALESCE(starts_at,NOW()),current_period_ends_at=CASE WHEN current_period_ends_at IS NULL OR current_period_ends_at<=NOW() THEN ${periodEndSql} ELSE current_period_ends_at END,next_billing_at=CASE WHEN next_billing_at IS NULL OR next_billing_at<=NOW() THEN ${periodEndSql} ELSE next_billing_at END,updated_at=NOW() WHERE id=$1 AND organisation_id=$2 AND status='pending' RETURNING id`,[payment.subscription_id,payment.organisation_id]);
     if(!activated.rowCount){await client.query('ROLLBACK');return {ignored:true};}
     await client.query("UPDATE poultry_payments SET status='verified',verified_at=COALESCE(verified_at,NOW()),gateway_response=COALESCE(gateway_response,'{}'::jsonb)||$2::jsonb WHERE id=$1",[payment.id,JSON.stringify({verifiedChannel:verified.channel,verifiedAt:verified.paid_at,providerStatus:verified.status,verifiedMode:expectedMode,verifiedAmountKobo:Number(verified.amount),requestedAmountKobo:Number.isFinite(requestedAmount)&&requestedAmount>0?requestedAmount:null,currency:verified.currency,recoveredFromPreviousStatus:payment.status})]);
     await client.query("UPDATE poultry_subscriptions SET status='cancelled',updated_at=NOW() WHERE organisation_id=$1 AND status='active' AND id<>$2",[payment.organisation_id,payment.subscription_id]);
@@ -227,7 +227,7 @@ export default async function handler(req,res){
       if(!user)return sendError(res,401,'Please sign in.');
       if(req.body?.action==='sync_all_pending'){
         if(user.role!=='super_admin')return sendError(res,403,'Only the Super Admin can reconcile all customer payments.');
-        const pendingPayments=await pool.query("SELECT pay.payment_reference,pay.gateway_response FROM poultry_payments pay LEFT JOIN poultry_subscriptions sub ON sub.id=pay.subscription_id WHERE pay.gateway='paystack' AND pay.payment_reference IS NOT NULL AND (pay.status IN ('pending','failed') OR (pay.status='verified' AND sub.status IN ('pending','cancelled'))) ORDER BY pay.created_at DESC LIMIT 25");
+        const pendingPayments=await pool.query("SELECT pay.payment_reference,pay.gateway_response FROM poultry_payments pay LEFT JOIN poultry_subscriptions sub ON sub.id=pay.subscription_id WHERE pay.gateway='paystack' AND pay.payment_reference IS NOT NULL AND pay.status='pending' ORDER BY pay.created_at DESC LIMIT 25");
         let checked=0,verifiedCount=0,activatedCount=0,failedCount=0;
         for(const item of pendingPayments.rows){
           checked++;
@@ -283,7 +283,7 @@ export default async function handler(req,res){
         if(!orgId)return sendError(res,400,'Your organisation workspace is missing.');
         const member=await pool.query("SELECT 1 FROM poultry_organisation_members WHERE organisation_id=$1 AND user_id=$2",[orgId,user.id]);
         if(!member.rowCount)return sendError(res,403,'You are not a member of this organisation.');
-        const pendingPayments=await pool.query("SELECT payment_reference,gateway_response FROM poultry_payments WHERE organisation_id=$1 AND gateway='paystack' AND status IN ('pending','verified') AND payment_reference IS NOT NULL ORDER BY created_at DESC LIMIT 10",[orgId]);
+        const pendingPayments=await pool.query("SELECT payment_reference,gateway_response FROM poultry_payments WHERE organisation_id=$1 AND gateway='paystack' AND status='pending' AND payment_reference IS NOT NULL ORDER BY created_at DESC LIMIT 10",[orgId]);
         let verifiedCount=0,activatedCount=0;
         for(const item of pendingPayments.rows){
           const recordedMode=item.gateway_response?.mode||item.gateway_response?.verifiedMode;
