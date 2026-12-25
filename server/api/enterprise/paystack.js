@@ -3,7 +3,7 @@ import {db,ensureSchema} from '../_lib/db.js';
 import {getSession,sendError} from '../_lib/session.js';
 
 const text=v=>String(v??'').trim();
-const periodEndSql="CASE billing_interval WHEN 'weekly' THEN NOW()+INTERVAL '1 week' WHEN 'yearly' THEN NOW()+INTERVAL '1 year' ELSE NOW()+INTERVAL '1 month' END";
+const periodEndSql="NOW() + (billing_duration_value::text || ' ' || billing_interval)::interval";
 const json=(res,status,data)=>res.status(status).json(data);
 
 async function activateVerifiedPayment(pool,reference,verified,expectedMode){
@@ -305,8 +305,7 @@ export default async function handler(req,res){
         }
         return json(res,200,{ok:true,checked:pendingPayments.rowCount,verifiedCount,activatedCount});
       }
-      const orgId=text(req.body?.organisationId),planId=text(req.body?.planId),interval=text(req.body?.billingInterval)||'monthly';
-      if(!['weekly','monthly','yearly'].includes(interval))return sendError(res,400,'Choose a valid billing period.');
+      const orgId=text(req.body?.organisationId),planId=text(req.body?.planId);
       if(!orgId||!planId)return sendError(res,400,'Choose your organisation and subscription plan.');
       const member=await pool.query("SELECT role FROM poultry_organisation_members WHERE organisation_id=$1 AND user_id=$2",[orgId,user.id]);
       if(!member.rowCount||!['owner','admin'].includes(member.rows[0].role))return sendError(res,403,'Only organisation owners or administrators can purchase a subscription.');
@@ -372,8 +371,9 @@ export default async function handler(req,res){
           return sendError(res,409,'A previous subscription payment needs Super Admin review. Ask the Super Admin to review it before starting another payment.');
         }
       }
-      const base=Number(plan.rows[0].discount_price_ngn??plan.rows[0].monthly_price_ngn);
-      const amount=interval==='weekly'?Math.ceil(base/4):interval==='yearly'?base*12:base;
+      const durationValue=Number(plan.rows[0].duration_value||1),interval=String(plan.rows[0].duration_unit||'months');
+      if(!Number.isInteger(durationValue)||durationValue<1||durationValue>36500||!['minutes','hours','days','weeks','months','years'].includes(interval))return sendError(res,400,'The selected plan has an invalid subscription duration.');
+      const amount=Number(plan.rows[0].discount_price_ngn??plan.rows[0].monthly_price_ngn);
       if(!Number.isFinite(amount)||amount<=0)return sendError(res,400,'The selected plan has an invalid price.');
       const email=text(user.email).toLowerCase();
       const reference='MNP-'+crypto.randomUUID().replace(/-/g,'').toUpperCase();
@@ -381,7 +381,7 @@ export default async function handler(req,res){
       let subscriptionId,paymentId;
       try{
         await client.query('BEGIN');
-        const sub=await client.query("INSERT INTO poultry_subscriptions(organisation_id,plan_id,status,billing_interval,monthly_price_ngn) VALUES($1,$2,'pending',$3,$4) RETURNING id",[orgId,planId,interval,amount]);
+        const sub=await client.query("INSERT INTO poultry_subscriptions(organisation_id,plan_id,status,billing_interval,billing_duration_value,monthly_price_ngn) VALUES($1,$2,'pending',$3,$4,$5) RETURNING id",[orgId,planId,interval,durationValue,amount]);
         subscriptionId=sub.rows[0].id;
         const payment=await client.query("INSERT INTO poultry_payments(organisation_id,subscription_id,gateway,payment_reference,amount_ngn,status,gateway_response) VALUES($1,$2,'paystack',$3,$4,'pending',$5::jsonb) RETURNING id",[orgId,subscriptionId,reference,amount,JSON.stringify({provider:'paystack',mode})]);
         paymentId=payment.rows[0].id;
