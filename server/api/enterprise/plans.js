@@ -70,7 +70,7 @@ export default async function handler(req,res){
     code=$1,name=$2,description=$3,monthly_price_ngn=$4,discount_price_ngn=$5,discount_label=$6,
     max_items=$7,max_warehouses=$8,is_custom=$9,is_active=$10,trial_days=$11,duration_value=$12,duration_unit=$13,
     features=$14::jsonb,sort_order=$15,updated_at=NOW()
-    WHERE id=$14 RETURNING *`,
+    WHERE id=$16 RETURNING *`,
     [cleanText(b.code??old.code,40).toLowerCase().replace(/[^a-z0-9_-]/g,'-'),cleanText(b.name??old.name,100),description,price,discount,
      cleanText(b.discountLabel??old.discount_label,60),maxItems,maxWarehouses,
      b.isCustom===undefined?old.is_custom:!!b.isCustom,b.isActive===undefined?old.is_active:!!b.isActive,
