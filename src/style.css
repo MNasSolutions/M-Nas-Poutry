@@ -1325,3 +1325,10 @@ body.dark-mode .plan-card{background:#1d261e;border-color:#3b493a;color:#edf3ea}
 body.dark-mode .subscription-alert{background:#342718;border-color:#81572e;color:#ffe2bd}
 body.dark-mode .subscription-alert.is-expired{background:#351e1d;border-color:#87433d;color:#ffd5d1}
 @media(max-width:620px){.subscription-alert{align-items:flex-start;flex-direction:column;gap:10px}.subscription-alert button{width:100%}}
+
+/* Keep the billing period and plan selector together in the Paystack checkout. */
+.billing-checkout-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px;grid-column:1/-1;align-items:end}
+.billing-checkout-fields label{display:grid;gap:6px;min-width:0;font-size:11px;font-weight:700;color:#5c6559}
+.billing-checkout-fields select{width:100%;min-width:0;border:1px solid #dfe4dc;border-radius:8px;padding:11px 12px;font:500 12px 'DM Sans';color:#283126;background:white;outline:none}
+@media(max-width:680px){.billing-checkout-fields{grid-template-columns:minmax(0,1fr);gap:14px}.billing-checkout-fields select{min-height:50px;font-size:16px;padding:13px 14px}}
+body.dark-mode .billing-checkout-fields label{color:#e1e8dc}body.dark-mode .billing-checkout-fields select{background:#1d251d;color:#e6ece2;border-color:#354034;color-scheme:dark}
