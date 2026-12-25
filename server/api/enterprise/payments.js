@@ -79,16 +79,33 @@ export default async function handler(req,res){
     pool.query("SELECT id,subscription_id,gateway,payment_reference,amount_ngn,status,created_at,verified_at FROM poultry_payments WHERE organisation_id=$1 AND gateway='paystack' ORDER BY created_at DESC LIMIT 30",[orgId])
    ]);
    const currentSubscription=subscription.rows[0]||null;
-   // Generate expiry reminders for every subscription in this organisation,
-   // not only the single subscription currently displayed. This ensures an
-   // expired plan is still announced when a newer checkout is pending.
+   // Notify at a predictable lead time for each billing period:
+   // weekly: 2 days; monthly: 5 days; yearly: 1 calendar month.
+   // Short TEST plans use a 1-5 minute warning window; hour/day plans use
+   // one hour/one day respectively. The same threshold drives the banner.
+   const expiryLeadInterval = `CASE lower(COALESCE(s.billing_interval,'monthly'))
+     WHEN 'weekly' THEN INTERVAL '2 days'
+     WHEN 'monthly' THEN INTERVAL '5 days'
+     WHEN 'yearly' THEN INTERVAL '1 month'
+     WHEN 'minutes' THEN CASE WHEN COALESCE(s.billing_duration_value,1)<=5 THEN INTERVAL '1 minute' ELSE INTERVAL '5 minutes' END
+     WHEN 'hours' THEN INTERVAL '1 hour'
+     WHEN 'days' THEN INTERVAL '1 day'
+     WHEN 'weeks' THEN INTERVAL '2 days'
+     ELSE INTERVAL '5 days' END`;
    await pool.query(`INSERT INTO poultry_customer_subscription_notifications
     (organisation_id,subscription_id,type,title,message)
     SELECT s.organisation_id,s.id,'expiring','Subscription expiring soon',
-     'Your '||p.name||' subscription will expire at '||to_char(s.current_period_ends_at AT TIME ZONE 'UTC','DD Mon YYYY HH24:MI')||' UTC. Renew before it expires to keep your premium access.'
+     'Your '||p.name||' subscription expires in '||
+     CASE
+      WHEN EXTRACT(EPOCH FROM (s.current_period_ends_at-NOW()))>=86400 THEN CEIL(EXTRACT(EPOCH FROM (s.current_period_ends_at-NOW()))/86400)::int||' day(s)'
+      WHEN EXTRACT(EPOCH FROM (s.current_period_ends_at-NOW()))>=3600 THEN CEIL(EXTRACT(EPOCH FROM (s.current_period_ends_at-NOW()))/3600)::int||' hour(s)'
+      WHEN EXTRACT(EPOCH FROM (s.current_period_ends_at-NOW()))>=60 THEN CEIL(EXTRACT(EPOCH FROM (s.current_period_ends_at-NOW()))/60)::int||' minute(s)'
+      ELSE GREATEST(1,CEIL(EXTRACT(EPOCH FROM (s.current_period_ends_at-NOW()))))::int||' second(s)'
+     END||'. Renew before it expires to keep your premium access. Expiry: '||
+     to_char(s.current_period_ends_at AT TIME ZONE 'UTC','DD Mon YYYY HH24:MI')||' UTC.'
     FROM poultry_subscriptions s JOIN poultry_inventory_plans p ON p.id=s.plan_id
     WHERE s.organisation_id=$1 AND s.status='active' AND s.current_period_ends_at>NOW()
-     AND s.current_period_ends_at<=NOW()+LEAST(INTERVAL '24 hours',GREATEST(INTERVAL '30 seconds',(s.current_period_ends_at-COALESCE(s.starts_at,s.created_at))/10))
+     AND s.current_period_ends_at<=NOW()+(${expiryLeadInterval})
     ON CONFLICT(subscription_id,type) DO NOTHING`,[orgId]);
    await pool.query(`INSERT INTO poultry_customer_subscription_notifications
     (organisation_id,subscription_id,type,title,message)
@@ -97,10 +114,28 @@ export default async function handler(req,res){
     FROM poultry_subscriptions s JOIN poultry_inventory_plans p ON p.id=s.plan_id
     WHERE s.organisation_id=$1 AND s.status='expired'
     ON CONFLICT(subscription_id,type) DO NOTHING`,[orgId]);
+   const alertResult=await pool.query(`SELECT s.id,s.status,s.billing_interval,s.billing_duration_value,
+      s.current_period_ends_at,p.name AS plan_name,
+      EXTRACT(EPOCH FROM (s.current_period_ends_at-NOW()))::int AS remaining_seconds,
+      EXTRACT(EPOCH FROM (${expiryLeadInterval}))::int AS lead_seconds
+    FROM poultry_subscriptions s JOIN poultry_inventory_plans p ON p.id=s.plan_id
+    WHERE s.organisation_id=$1 AND s.status IN ('active','expired')
+      AND s.current_period_ends_at IS NOT NULL
+    ORDER BY CASE WHEN s.status='active' THEN 0 ELSE 1 END,
+      s.current_period_ends_at DESC LIMIT 1`,[orgId]);
+   const alertRow=alertResult.rows[0]||null;
+   let expiryAlert=null;
+   if(alertRow?.status==='expired'){
+    expiryAlert={type:'expired',title:'Subscription expired',message:'Your '+alertRow.plan_name+' subscription has expired. Premium features are restricted. Renew your plan to restore access.',subscriptionId:alertRow.id};
+   }else if(alertRow?.status==='active'&&Number(alertRow.remaining_seconds)>0&&Number(alertRow.remaining_seconds)<=Number(alertRow.lead_seconds)){
+    const seconds=Number(alertRow.remaining_seconds);
+    const remaining=seconds>=86400?Math.ceil(seconds/86400)+' day(s)':seconds>=3600?Math.ceil(seconds/3600)+' hour(s)':seconds>=60?Math.ceil(seconds/60)+' minute(s)':Math.max(1,seconds)+' second(s)';
+    expiryAlert={type:'expiring',title:'Subscription expiring soon',message:'Your '+alertRow.plan_name+' subscription expires in '+remaining+'. Renew now to avoid interruption.',subscriptionId:alertRow.id,remainingSeconds:seconds,expiresAt:alertRow.current_period_ends_at};
+   }
    const customerNotifications=await pool.query(`SELECT id,type,title,message,created_at,read_at
     FROM poultry_customer_subscription_notifications WHERE organisation_id=$1
     ORDER BY created_at DESC LIMIT 30`,[orgId]);
-   return res.status(200).json({accounts,plans:plans.rows,subscription:currentSubscription,payments:payments.rows,notifications:customerNotifications.rows,notificationUnread:customerNotifications.rows.filter(n=>!n.read_at).length,role:membership.rows[0].role});
+   return res.status(200).json({accounts,plans:plans.rows,subscription:currentSubscription,payments:payments.rows,notifications:customerNotifications.rows,notificationUnread:customerNotifications.rows.filter(n=>!n.read_at).length,expiryAlert,role:membership.rows[0].role});
   }
   if(req.method==='PUT'||req.method==='POST')return sendError(res,410,'Manual OPay and Moniepoint subscription payments have been disabled. Please use Paystack checkout.');
   if(req.method==='PATCH'){
