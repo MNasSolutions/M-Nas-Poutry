@@ -1316,7 +1316,7 @@ body.dark-mode .plan-card{background:#1d261e;border-color:#3b493a;color:#edf3ea}
 @media(max-width:900px){.plan-description{min-height:0}}
 
 /* Customer subscription expiry alert banner */
-.subscription-alert{display:flex;align-items:center;justify-content:space-between;gap:14px;margin:12px 0;padding:14px 16px;border:1px solid #efb36d;border-left:5px solid #e98b2c;border-radius:13px;background:#fff6e9;color:#59340f;box-shadow:0 8px 24px rgba(30,20,10,.08)}
+.subscription-alert{position:sticky;top:8px;z-index:45;display:flex;align-items:center;justify-content:space-between;gap:14px;margin:12px 0;padding:14px 16px;border:1px solid #efb36d;border-left:5px solid #e98b2c;border-radius:13px;background:#fff6e9;color:#59340f;box-shadow:0 8px 24px rgba(30,20,10,.14)}
 .subscription-alert strong{display:block;font-size:13px;font-weight:900}
 .subscription-alert p{margin:4px 0 0;font-size:12px;line-height:1.5}
 .subscription-alert button{flex:0 0 auto;border:0;border-radius:9px;padding:10px 12px;background:#e98b2c;color:#21170d;font-size:11px;font-weight:900;cursor:pointer}
