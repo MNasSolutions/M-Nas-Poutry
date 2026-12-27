@@ -67,15 +67,16 @@ export default async function handler(req,res){
     let adminPushes=0,customerPushes=0;
     const adminEvents=await pool.query(`SELECT 'subscription:'||id::text AS event_key,'New subscription activated' AS title,
       COALESCE(NULLIF(customer_email,''),'A customer')||' successfully subscribed to '||COALESCE(NULLIF(plan_name,''),'a plan')||'.' AS message
-      FROM poultry_subscription_notifications
-      UNION ALL SELECT 'activity:'||event_key,title,message FROM poultry_admin_activity_notifications`);
+      FROM poultry_subscription_notifications WHERE created_at>=NOW()-INTERVAL '7 days'
+      UNION ALL SELECT 'activity:'||event_key,title,message FROM poultry_admin_activity_notifications WHERE created_at>=NOW()-INTERVAL '7 days'`);
     for(const event of adminEvents.rows){
       const result=await sendPushToRole(pool,'super_admin',{title:event.title,body:event.message,url:'/?notifications=1#app',tag:event.event_key},'admin:'+event.event_key);
       adminPushes+=result.sent||0;
     }
     const customerEvents=await pool.query(`SELECT c.id,c.organisation_id,c.type,c.title,c.message,m.user_id
       FROM poultry_customer_subscription_notifications c
-      JOIN poultry_organisation_members m ON m.organisation_id=c.organisation_id`);
+      JOIN poultry_organisation_members m ON m.organisation_id=c.organisation_id
+      WHERE c.created_at>=NOW()-INTERVAL '7 days'`);
     for(const event of customerEvents.rows){
       const result=await sendPushToUsers(pool,[event.user_id],{title:event.title,body:event.message,url:'/?notifications=1#app',tag:'customer:'+event.id},'customer:'+event.id);
       customerPushes+=result.sent||0;
