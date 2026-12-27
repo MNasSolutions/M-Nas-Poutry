@@ -66,9 +66,47 @@ export default async function handler(req,res){
      SELECT COALESCE(SUM(amount_ngn),0) AS total_revenue,COUNT(*)::int AS successful_payments,
       COALESCE(SUM(amount_ngn) FILTER (WHERE verified_at >= date_trunc('month',NOW())),0) AS this_month
      FROM current_paid`),
-      pool.query("SELECT id,customer_email,organisation_name,plan_name,amount_ngn,created_at,read_at FROM poultry_subscription_notifications ORDER BY created_at DESC LIMIT 100")
+      pool.query(`SELECT id,'subscription'::text AS type,'New subscription activated'::text AS title,
+       COALESCE(NULLIF(customer_email,''),'A customer') || ' subscribed to ' ||
+       COALESCE(NULLIF(plan_name,''),'a plan') || ' at ₦' ||
+       to_char(amount_ngn,'FM999,999,999,990.00') || ' · ' || organisation_name AS message,
+       created_at,read_at
+      FROM poultry_subscription_notifications
+      UNION ALL
+      SELECT id,type,title,message,created_at,read_at
+      FROM poultry_admin_activity_notifications
+      ORDER BY created_at DESC LIMIT 100`)
     ]);
-    return res.status(200).json({accounts,payments:payments.rows,plans:plans.rows,subscriptions:subscriptions.rows,notifications:notifications.rows,notificationUnread:notifications.rows.filter(n=>!n.read_at).length,autoApproveSubscriptions:true,revenue:revenue.rows[0]});
+        // After 9:00 PM Africa/Lagos, create one alert per active farm/day
+    // when a farm with registered batches has no daily record for that date.
+    const lagosParts=Object.fromEntries(new Intl.DateTimeFormat('en-GB',{
+     timeZone:'Africa/Lagos',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'
+    }).formatToParts(new Date()).filter(part=>part.type!=='literal').map(part=>[part.type,part.value]));
+    const localRecordDate=lagosParts.year+'-'+lagosParts.month+'-'+lagosParts.day;
+    if(Number(lagosParts.hour)>=21){
+     const farmData=await pool.query(`SELECT f.id AS farm_id,f.name AS farm_name,o.id AS organisation_id,o.name AS organisation_name,
+       u.email AS customer_email,COALESCE(fd.data,legacy.data,'{}'::jsonb) AS data
+      FROM poultry_farms f
+      JOIN poultry_organisations o ON o.id=f.organisation_id
+      LEFT JOIN poultry_users u ON u.id=o.created_by
+      LEFT JOIN poultry_farm_data fd ON fd.farm_id=f.id AND fd.organisation_id=o.id
+      LEFT JOIN poultry_user_data legacy ON legacy.user_id=o.created_by AND f.is_default=TRUE
+      WHERE o.status='active' AND COALESCE(u.is_active,TRUE)=TRUE`);
+     for(const farm of farmData.rows){
+      const data=farm.data&&typeof farm.data==='object'?farm.data:{};
+      const batches=Array.isArray(data.batches)?data.batches:[];
+      const logs=Array.isArray(data.logs)?data.logs:[];
+      if(!batches.length||logs.some(record=>String(record?.date||'').slice(0,10)===localRecordDate))continue;
+      await pool.query(`INSERT INTO poultry_admin_activity_notifications(event_key,type,title,message,organisation_id,farm_id)
+       VALUES($1,'missing_daily_record',$2,$3,$4,$5) ON CONFLICT(event_key) DO NOTHING`,[
+       'missing-daily-record:'+farm.farm_id+':'+localRecordDate,
+       'Missing daily farm record',
+       (farm.customer_email||'A customer')+' has not submitted a daily record for '+farm.farm_name+' ('+farm.organisation_name+') on '+localRecordDate+'.',
+       farm.organisation_id,farm.farm_id
+      ]);
+     }
+    }
+return res.status(200).json({accounts,payments:payments.rows,plans:plans.rows,subscriptions:subscriptions.rows,notifications:notifications.rows,notificationUnread:notifications.rows.filter(n=>!n.read_at).length,autoApproveSubscriptions:true,revenue:revenue.rows[0]});
    }
    const orgId=textValue(req.query?.organisationId,80);
    const membership=await pool.query("SELECT role FROM poultry_organisation_members WHERE organisation_id=$1 AND user_id=$2",[orgId,user.id]);
@@ -158,6 +196,7 @@ export default async function handler(req,res){
    if(user.role!=='super_admin')return sendError(res,403,'Only the Super Admin can review subscription payments.');
    if(req.body?.action==='mark_notifications_read'){
     await pool.query("UPDATE poultry_subscription_notifications SET read_at=NOW() WHERE read_at IS NULL");
+    await pool.query('UPDATE poultry_admin_activity_notifications SET read_at=NOW() WHERE read_at IS NULL');
     return res.status(200).json({ok:true});
    }
    if(req.body?.action==='auto_approve_subscriptions'){
