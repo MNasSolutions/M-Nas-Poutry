@@ -60,7 +60,7 @@ export async function sendPushToUsers(pool,userIds,payload,eventKey){
   if(!config){console.warn('Web Push skipped: VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY are not configured.');return {sent:0,skipped:true};}
   const ids=[...new Set((userIds||[]).filter(Boolean))];let sent=0;
   for(const userId of ids){
-    const rows=await pool.query('SELECT endpoint,p256dh,auth_secret FROM poultry_push_subscriptions WHERE user_id=$1',[userId]);
+    const rows=await pool.query('SELECT s.endpoint,s.p256dh,s.auth_secret FROM poultry_push_subscriptions s JOIN poultry_users u ON u.id=s.user_id WHERE s.user_id=$1 AND u.is_active=TRUE',[userId]);
     for(const row of rows.rows){
       try{
         const prior=await pool.query('SELECT 1 FROM poultry_push_deliveries WHERE event_key=$1 AND user_id=$2 AND endpoint=$3',[eventKey,userId,row.endpoint]);
