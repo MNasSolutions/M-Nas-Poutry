@@ -83,9 +83,19 @@ export default async function handler(req,res){
      timeZone:'Africa/Lagos',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'
     }).formatToParts(new Date()).filter(part=>part.type!=='literal').map(part=>[part.type,part.value]));
     const localRecordDate=lagosParts.year+'-'+lagosParts.month+'-'+lagosParts.day;
-    if(Number(lagosParts.hour)>=21){
-     const farmData=await pool.query(`SELECT f.id AS farm_id,f.name AS farm_name,o.id AS organisation_id,o.name AS organisation_name,
-       u.email AS customer_email,COALESCE(fd.data,legacy.data,'{}'::jsonb) AS data
+    const currentLagosHour=Number(lagosParts.hour);
+    // Check the last seven calendar days so an admin who was offline can
+    // still see recent missed-record alerts when they next open the dashboard.
+    const recordDates=[];
+    for(let offset=0;offset<7;offset++){
+     if(offset===0&&currentLagosHour<21)continue;
+     const date=new Date(Date.UTC(Number(lagosParts.year),Number(lagosParts.month)-1,Number(lagosParts.day)-offset));
+     recordDates.push(date.toISOString().slice(0,10));
+    }
+    if(recordDates.length){
+     const farmData=await pool.query(`SELECT f.id AS farm_id,f.name AS farm_name,f.created_at AS farm_created_at,
+       o.id AS organisation_id,o.name AS organisation_name,u.email AS customer_email,
+       COALESCE(fd.data,legacy.data,'{}'::jsonb) AS data
       FROM poultry_farms f
       JOIN poultry_organisations o ON o.id=f.organisation_id
       LEFT JOIN poultry_users u ON u.id=o.created_by
@@ -96,14 +106,20 @@ export default async function handler(req,res){
       const data=farm.data&&typeof farm.data==='object'?farm.data:{};
       const batches=Array.isArray(data.batches)?data.batches:[];
       const logs=Array.isArray(data.logs)?data.logs:[];
-      if(!batches.length||logs.some(record=>String(record?.date||'').slice(0,10)===localRecordDate))continue;
-      await pool.query(`INSERT INTO poultry_admin_activity_notifications(event_key,type,title,message,organisation_id,farm_id)
-       VALUES($1,'missing_daily_record',$2,$3,$4,$5) ON CONFLICT(event_key) DO NOTHING`,[
-       'missing-daily-record:'+farm.farm_id+':'+localRecordDate,
-       'Missing daily farm record',
-       (farm.customer_email||'A customer')+' has not submitted a daily record for '+farm.farm_name+' ('+farm.organisation_name+') on '+localRecordDate+'.',
-       farm.organisation_id,farm.farm_id
-      ]);
+      if(!batches.length)continue;
+      const firstBatchDate=batches.map(batch=>String(batch?.date||'').slice(0,10)).filter(value=>/^\\d{4}-\\d{2}-\\d{2}$/.test(value)).sort()[0]
+       ||String(farm.farm_created_at||'').slice(0,10);
+      for(const recordDate of recordDates){
+       if(firstBatchDate&&recordDate<firstBatchDate)continue;
+       if(logs.some(record=>String(record?.date||'').slice(0,10)===recordDate))continue;
+       await pool.query(`INSERT INTO poultry_admin_activity_notifications(event_key,type,title,message,organisation_id,farm_id)
+        VALUES($1,'missing_daily_record',$2,$3,$4,$5) ON CONFLICT(event_key) DO NOTHING`,[
+        'missing-daily-record:'+farm.farm_id+':'+recordDate,
+        'Missing daily farm record',
+        (farm.customer_email||'A customer')+' has not submitted a daily record for '+farm.farm_name+' ('+farm.organisation_name+') on '+recordDate+'.',
+        farm.organisation_id,farm.farm_id
+       ]);
+      }
      }
     }
 return res.status(200).json({accounts,payments:payments.rows,plans:plans.rows,subscriptions:subscriptions.rows,notifications:notifications.rows,notificationUnread:notifications.rows.filter(n=>!n.read_at).length,autoApproveSubscriptions:true,revenue:revenue.rows[0]});
