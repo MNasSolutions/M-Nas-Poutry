@@ -48,7 +48,7 @@ async function deliver(subscription,payload,config){
   const response=await fetch(subscription.endpoint,{method:'POST',headers:{
     Authorization:'vapid t='+vapidToken(subscription.endpoint,config)+', k='+config.publicKey,
     'Content-Type':'application/octet-stream','Content-Encoding':'aes128gcm',
-    'Content-Length':String(body.length),TTL:'86400','Urgency':'normal'
+    TTL:'86400','Urgency':'normal'
   },body,signal:AbortSignal.timeout(12000)});
   if(response.status===404||response.status===410)return {expired:true};
   if(!response.ok)throw new Error('Push service returned HTTP '+response.status);
