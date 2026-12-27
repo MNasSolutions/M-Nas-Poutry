@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import {db,ensureSchema} from '../_lib/db.js';
 import {getSession,sendError} from '../_lib/session.js';
+import {sendPushToRole,sendPushToUsers} from '../_lib/push.js';
 
 const text=v=>String(v??'').trim();
 const periodEndSql="NOW() + (billing_duration_value::text || ' ' || billing_interval)::interval";
@@ -41,6 +42,19 @@ async function activateVerifiedPayment(pool,reference,verified,expectedMode){
       WHERE pay.id=$1 AND pay.status='verified'
       ON CONFLICT(payment_id) DO NOTHING`,[payment.id]);
     await client.query('COMMIT');
+    try{
+      const notice=await pool.query(`SELECT n.id,n.customer_email,n.organisation_name,n.plan_name
+        FROM poultry_subscription_notifications n
+        WHERE n.payment_id=$1 LIMIT 1`,[payment.id]);
+      if(notice.rowCount){
+        const item=notice.rows[0];
+        const adminBody=(item.customer_email||'A customer')+' successfully subscribed to '+(item.plan_name||'a plan')+'.';
+        const eventKey='subscription:'+payment.id;
+        await sendPushToRole(pool,'super_admin',{title:'New subscription activated',body:adminBody,url:'/?notifications=1#app',tag:eventKey},'admin:'+eventKey);
+        const members=await pool.query('SELECT user_id FROM poultry_organisation_members WHERE organisation_id=$1',[payment.organisation_id]);
+        await sendPushToUsers(pool,members.rows.map(row=>row.user_id),{title:'Subscription activated',body:'Your '+(item.plan_name||'subscription plan')+' is now active. Thank you for subscribing.',url:'/?notifications=1#app',tag:'customer-payment:'+payment.id},'customer-payment:'+payment.id);
+      }
+    }catch(pushError){console.warn('Verified-payment push notification could not be sent:',pushError.message);}
     return {activated:true,alreadyProcessed:payment.status==='verified'};
   }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
 }
