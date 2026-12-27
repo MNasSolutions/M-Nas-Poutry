@@ -79,7 +79,6 @@ useEffect(()=>{
    const response=await fetch('/api/push',{cache:'no-store'});
    const config=await readJson(response);
    if(!response.ok||!config.available)return;
-   if(Number(config.devices)>0){setPushEnabled(true);return;}
    const saved=await fetch('/api/push',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(subscription.toJSON())});
    if(saved.ok&&active)setPushEnabled(true);
   }catch(error){console.warn('Could not restore this device push status:',error);}
