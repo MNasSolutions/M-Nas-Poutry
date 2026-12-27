@@ -19,6 +19,7 @@ export default async function handler(req,res){
       WHEN 'minute' THEN CASE WHEN COALESCE(s.billing_duration_value,1)<=1 THEN INTERVAL '1 minute' ELSE INTERVAL '5 minutes' END
       WHEN 'hours' THEN INTERVAL '1 hour' WHEN 'hour' THEN INTERVAL '1 hour'
       WHEN 'days' THEN INTERVAL '1 day' WHEN 'day' THEN INTERVAL '1 day' ELSE INTERVAL '5 days' END`;
+    await pool.query("UPDATE poultry_subscriptions SET status='expired',updated_at=NOW() WHERE status='active' AND current_period_ends_at IS NOT NULL AND current_period_ends_at<=NOW()");
     await pool.query(`INSERT INTO poultry_customer_subscription_notifications(organisation_id,subscription_id,type,title,message)
       SELECT s.organisation_id,s.id,'expiring','Subscription expiring soon',
        'Your '||p.name||' subscription is approaching its expiry date. Renew before it expires to keep your premium access. Expiry: '||
