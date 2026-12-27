@@ -1,4 +1,4 @@
-import bcrypt from 'bcryptjs';import{db,ensureSchema,ensureUserOrganisation}from'../_lib/db.js';import{setSession,sendError}from'../_lib/session.js';
+import bcrypt from 'bcryptjs';import{db,ensureSchema,ensureUserOrganisation}from'../_lib/db.js';import{setSession,sendError}from'../_lib/session.js';import{sendPushToRole}from'../_lib/push.js';
 export default async function handler(req,res){
  if(req.method!=='POST')return res.status(405).json({error:'Method not allowed'});
  try{
@@ -14,8 +14,10 @@ export default async function handler(req,res){
    const created=await client.query("INSERT INTO poultry_users(email,password_hash,role) VALUES($1,$2,'user') RETURNING id,email,role,created_at",[email,hash]);
    await client.query('INSERT INTO poultry_user_data(user_id,data) VALUES($1,$2::jsonb)',[created.rows[0].id,JSON.stringify({})]);
    await ensureUserOrganisation(client,created.rows[0].id);
+   await client.query(`INSERT INTO poultry_admin_activity_notifications(event_key,type,title,message) VALUES($1,'new_user','New customer registration',$2) ON CONFLICT(event_key) DO NOTHING`,['new-user:'+created.rows[0].id,created.rows[0].email+' created a new M Nas AgriSphere account.']);
    await client.query('COMMIT');
    await setSession(res,created.rows[0]);
+   try{await sendPushToRole(db(),'super_admin',{title:'New customer registration',body:created.rows[0].email+' created a new M Nas AgriSphere account.',url:'/?notifications=1#app',tag:'new-user:'+created.rows[0].id},'admin:new-user:'+created.rows[0].id);}catch(pushError){console.warn('Registration push notification could not be sent:',pushError.message);}
    return res.status(201).json({user:created.rows[0]});
   }catch(e){
    await client.query('ROLLBACK');
