@@ -17,7 +17,7 @@ export default async function handler(req,res){
    await client.query(`INSERT INTO poultry_admin_activity_notifications(event_key,type,title,message) VALUES($1,'new_user','New customer registration',$2) ON CONFLICT(event_key) DO NOTHING`,['new-user:'+created.rows[0].id,created.rows[0].email+' created a new M Nas AgriSphere account.']);
    await client.query('COMMIT');
    await setSession(res,created.rows[0]);
-   try{await sendPushToRole(db(),'super_admin',{title:'New customer registration',body:created.rows[0].email+' created a new M Nas AgriSphere account.',url:'/?notifications=1#app',tag:'new-user:'+created.rows[0].id},'admin:new-user:'+created.rows[0].id);}catch(pushError){console.warn('Registration push notification could not be sent:',pushError.message);}
+   try{await sendPushToRole(db(),'super_admin',{title:'New customer registration',body:created.rows[0].email+' created a new M Nas AgriSphere account.',url:'/?notifications=1#app',tag:'new-user:'+created.rows[0].id},'admin:activity:new-user:'+created.rows[0].id);}catch(pushError){console.warn('Registration push notification could not be sent:',pushError.message);}
    return res.status(201).json({user:created.rows[0]});
   }catch(e){
    await client.query('ROLLBACK');
