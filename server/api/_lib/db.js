@@ -15,6 +15,25 @@ export async function ensureSchema(){
   const p=db();
   await p.query(`CREATE TABLE IF NOT EXISTS poultry_users(id UUID PRIMARY KEY DEFAULT gen_random_uuid(),email TEXT NOT NULL UNIQUE,password_hash TEXT NOT NULL,role TEXT NOT NULL DEFAULT 'user',created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
   await p.query("ALTER TABLE poultry_users ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE");
+  await p.query(`CREATE TABLE IF NOT EXISTS poultry_push_subscriptions(
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL REFERENCES poultry_users(id) ON DELETE CASCADE,
+    endpoint TEXT NOT NULL UNIQUE,
+    p256dh TEXT NOT NULL,
+    auth_secret TEXT NOT NULL,
+    user_agent TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  )`);
+  await p.query(`CREATE INDEX IF NOT EXISTS poultry_push_subscriptions_user_idx ON poultry_push_subscriptions(user_id)`);
+  await p.query(`CREATE TABLE IF NOT EXISTS poultry_push_deliveries(
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    event_key TEXT NOT NULL,
+    user_id UUID NOT NULL REFERENCES poultry_users(id) ON DELETE CASCADE,
+    endpoint TEXT NOT NULL,
+    sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE(event_key,user_id,endpoint)
+  )`);
   await p.query(`CREATE TABLE IF NOT EXISTS poultry_auth_rate_limits(bucket_key TEXT PRIMARY KEY,attempts INTEGER NOT NULL DEFAULT 0,window_started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),blocked_until TIMESTAMPTZ)`);
   await p.query("DO $mnas$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='poultry_users_role_check' AND pg_get_constraintdef(oid) LIKE '%super_admin%') THEN ALTER TABLE poultry_users DROP CONSTRAINT IF EXISTS poultry_users_role_check; ALTER TABLE poultry_users ADD CONSTRAINT poultry_users_role_check CHECK (role IN ('super_admin','admin','user')); END IF; END $mnas$;");
   await p.query(`CREATE TABLE IF NOT EXISTS poultry_user_data(user_id UUID PRIMARY KEY REFERENCES poultry_users(id) ON DELETE CASCADE,data JSONB NOT NULL DEFAULT '{}'::jsonb,updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
