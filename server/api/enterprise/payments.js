@@ -107,7 +107,7 @@ export default async function handler(req,res){
       const batches=Array.isArray(data.batches)?data.batches:[];
       const logs=Array.isArray(data.logs)?data.logs:[];
       if(!batches.length)continue;
-      const firstBatchDate=batches.map(batch=>String(batch?.date||'').slice(0,10)).filter(value=>/^\\d{4}-\\d{2}-\\d{2}$/.test(value)).sort()[0]
+      const firstBatchDate=batches.map(batch=>String(batch?.date||'').slice(0,10)).filter(value=>/^\d{4}-\d{2}-\d{2}$/.test(value)).sort()[0]
        ||String(farm.farm_created_at||'').slice(0,10);
       for(const recordDate of recordDates){
        if(firstBatchDate&&recordDate<firstBatchDate)continue;
