@@ -63,6 +63,8 @@ export async function sendPushToUsers(pool,userIds,payload,eventKey){
     const rows=await pool.query('SELECT endpoint,p256dh,auth_secret FROM poultry_push_subscriptions WHERE user_id=$1',[userId]);
     for(const row of rows.rows){
       try{
+        const prior=await pool.query('SELECT 1 FROM poultry_push_deliveries WHERE event_key=$1 AND user_id=$2 AND endpoint=$3',[eventKey,userId,row.endpoint]);
+        if(prior.rowCount)continue;
         const result=await deliver({endpoint:row.endpoint,keys:{p256dh:row.p256dh,auth:row.auth_secret}},payload,config);
         if(result.expired){await pool.query('DELETE FROM poultry_push_subscriptions WHERE endpoint=$1',[row.endpoint]);continue;}
         await pool.query('INSERT INTO poultry_push_deliveries(event_key,user_id,endpoint) VALUES($1,$2,$3) ON CONFLICT(event_key,user_id,endpoint) DO NOTHING',[eventKey,userId,row.endpoint]);
