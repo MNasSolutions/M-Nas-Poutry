@@ -1,4 +1,4 @@
-const CACHE_NAME = 'm-nas-agrisphere-pwa-v9';
+const CACHE_NAME = 'm-nas-agrisphere-pwa-v10';
 const APP_SHELL = ['/'];
 
 self.addEventListener('install', event => {
@@ -18,6 +18,41 @@ self.addEventListener('activate', event => {
 });
 
 
+const BADGE_DB = 'mnas-agrisphere-badge';
+const BADGE_STORE = 'state';
+function openBadgeDb() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(BADGE_DB, 1);
+    request.onupgradeneeded = () => request.result.createObjectStore(BADGE_STORE);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+async function updateStoredBadge(value, increment = false) {
+  const db = await openBadgeDb();
+  const count = await new Promise((resolve, reject) => {
+    const tx = db.transaction(BADGE_STORE, 'readwrite');
+    const store = tx.objectStore(BADGE_STORE);
+    const get = store.get('unread');
+    get.onsuccess = () => {
+      const next = increment ? Math.max(0, Number(get.result || 0)) + 1 : Math.max(0, Number(value || 0));
+      store.put(next, 'unread');
+      resolve(next);
+    };
+    get.onerror = () => reject(get.error);
+  });
+  db.close();
+  if (self.registration.setAppBadge) {
+    if (count > 0) await self.registration.setAppBadge(count);
+    else if (self.registration.clearAppBadge) await self.registration.clearAppBadge();
+  }
+  return count;
+}
+self.addEventListener('message', event => {
+  if (event.data?.type !== 'MN_AGRI_BADGE_COUNT') return;
+  event.waitUntil(updateStoredBadge(event.data.count).catch(error => console.warn('Could not update app badge:', error)));
+});
+
 self.addEventListener('push', event => {
   event.waitUntil((async () => {
     let payload = {};
@@ -32,18 +67,13 @@ self.addEventListener('push', event => {
       data: { url: typeof payload.url === 'string' && payload.url.startsWith('/') ? payload.url : '/?notifications=1#app' }
     };
     await self.registration.showNotification(title, options);
-    if (self.registration.setAppBadge) {
-      try { await self.registration.setAppBadge(1); } catch {}
-    }
+    try { await updateStoredBadge(undefined, true); } catch (error) { console.warn('Could not increment app badge:', error); }
   })());
 });
 
 self.addEventListener('notificationclick', event => {
   event.notification.close();
   event.waitUntil((async () => {
-    if (self.registration.clearAppBadge) {
-      try { await self.registration.clearAppBadge(); } catch {}
-    }
     const target = new URL(event.notification.data?.url || '/?notifications=1#app', self.location.origin).href;
     const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     for (const client of windows) {
