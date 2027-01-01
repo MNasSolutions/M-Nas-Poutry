@@ -7,16 +7,19 @@
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait-primary",
-  "background_color": "#101410",
-  "theme_color": "#171b17",
-  "categories": [
-    "business",
-    "productivity"
-  ],
+  "background_color": "#ffffff",
+  "theme_color": "#e98b2c",
+  "categories": ["business", "productivity"],
   "icons": [
     {
-      "src": "/mnas-agrisphere-logo.svg",
-      "sizes": "any",
+      "src": "/api/app-icon",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/api/app-icon",
+      "sizes": "512x512",
       "type": "image/svg+xml",
       "purpose": "any"
     }

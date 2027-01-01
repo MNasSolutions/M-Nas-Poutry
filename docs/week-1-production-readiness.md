@@ -8,7 +8,8 @@
 
 - Restored the missing `src/responsive.css` source file required by the existing import in `src/main.jsx`. The existing public copy is retained.
 - Added server-side enforcement of the Super Admin's `allowRegistrations` setting. Direct requests to `POST /api/auth/register` can no longer bypass the UI's registration toggle. Registration is also blocked while maintenance mode is enabled.
-- Added focused Node.js unit tests for the registration policy and included them in the GitHub Actions quality workflow.
+- Added focused Node.js unit tests for the registration policy and PWA icon manifest, and included them in the GitHub Actions quality workflow.
+- Updated the dynamic app icon endpoint to return a square SVG wrapper around the current uploaded logo. The manifest advertises 192x192 and 512x512 icon variants, and the icon URL is versioned from the logo/site-name setting update timestamp. Uploaded image data is embedded in the SVG, so the icon does not rely on external image loads.
 
 ## Security review
 
@@ -34,8 +35,8 @@ The current schema initializer uses additive table/column/index creation and met
 
 ## PWA and responsive verification
 
-- The application has a dynamic manifest and icon endpoint that read the current site logo setting, and the service worker uses the dynamic icon for notifications.
-- The manifest currently advertises one icon with `sizes: "any"`; Chromium's installability guidance calls for 192px and 512px icons. Android installability and logo refresh therefore still require device-level verification and, if the install prompt remains unavailable, a follow-up icon-size implementation.
+- The dynamic manifest and icon endpoint read the current site logo setting. Uploaded logos are embedded in a square SVG, and the manifest advertises 192x192 and 512x512 icon variants. The manifest icon URL changes when the logo or site name setting is updated.
+- This satisfies the manifest's declared Chromium icon-size requirement at source level, but it does not prove the live icon renders correctly on every browser. Installed-icon refresh and install prompts still require Android Chrome and Samsung Internet device checks.
 - The responsive stylesheet includes desktop, tablet, mobile, small-screen, landscape, and reduced-motion rules. A successful Vite build confirms bundling, but does not replace visual checks on real phones and tablets.
 
 ## Required manual checks
