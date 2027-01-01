@@ -9,20 +9,22 @@ test('manifest advertises Chromium 192px and 512px icon variants', () => {
   assert.ok(manifest.icons.every(icon => icon.src === '/api/app-icon?v=123'));
 });
 
-test('logo source accepts local, HTTPS and supported image data URLs', () => {
-  assert.equal(safeLogoSource('/logo.svg'), '/logo.svg');
-  assert.equal(safeLogoSource('https://cdn.example.com/logo.png'), 'https://cdn.example.com/logo.png');
+test('logo source accepts uploaded image data URLs', () => {
   assert.equal(safeLogoSource('data:image/png;base64,abc'), 'data:image/png;base64,abc');
+  assert.equal(safeLogoSource('data:image/svg+xml;base64,abc'), 'data:image/svg+xml;base64,abc');
 });
 
-test('logo source rejects unsafe or unsupported schemes', () => {
-  assert.equal(safeLogoSource('javascript:alert(1)'), '/mnas-agrisphere-logo.svg');
-  assert.equal(safeLogoSource('//external.example/logo.png'), '/mnas-agrisphere-logo.svg');
+test('logo source falls back to the embedded built-in logo for external or unsupported URLs', () => {
+  const fallback = safeLogoSource('/mnas-agrisphere-logo.svg');
+  assert.match(fallback, /^data:image\/svg\+xml;base64,/);
+  assert.equal(safeLogoSource('https://cdn.example.com/logo.png'), fallback);
+  assert.equal(safeLogoSource('javascript:alert(1)'), fallback);
+  assert.equal(safeLogoSource('//external.example/logo.png'), fallback);
 });
 
-test('dynamic SVG safely escapes an external logo URL', () => {
-  const svg = renderLogoSvg('https://cdn.example.com/logo.svg?a=1&b=2');
+test('dynamic SVG safely embeds data URLs and escapes XML attributes', () => {
+  const svg = renderLogoSvg('data:image/svg+xml,abc&foo=bar');
   assert.match(svg, /viewBox="0 0 512 512"/);
-  assert.match(svg, /a=1&amp;b=2/);
+  assert.match(svg, /abc&amp;foo=bar/);
   assert.match(svg, /<image /);
 });
