@@ -29,7 +29,7 @@ export default async function handler(req, res) {
 
     const email = String(req.body?.email || '').trim().toLowerCase();
     const password = String(req.body?.password || '');
-    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       return sendError(res, 400, 'Enter a valid email address.');
     }
     if (password.length < 12) {
